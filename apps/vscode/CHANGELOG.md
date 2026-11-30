@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.140.0 (Unreleased)
+## 1.140.0 (Release on 2026-11-30)
 
 - Fixed a bug where the visual editor could fail to load a document with `RangeError: Position N out of range` when the document contained an image wrapped in a link and ended with a link (<https://github.com/quarto-dev/quarto/pull/1228>).
 - In Positron with inline output off, cells in languages whose runtimes come from extensions, such as `{ggsql}` and `{sas}`, now run in the console with **Run Cell**, **Run Above**, **Run Next Cell** and the usual shortcuts (<https://github.com/quarto-dev/quarto/pull/1237>).

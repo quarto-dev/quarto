@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.141.0 (Unreleased)
+
+
 ## 1.140.0 (Release on 2026-11-30)
 
 - Fixed a bug where the visual editor could fail to load a document with `RangeError: Position N out of range` when the document contained an image wrapped in a link and ended with a link (<https://github.com/quarto-dev/quarto/pull/1228>).

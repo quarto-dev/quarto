@@ -84,6 +84,7 @@ export function createLanguageMode(lang: string) : Language  | null {
       lang = 'javascript';
       break;
     case 'Rcpp':
+    case 'rcpp':
       lang = 'cpp';
       break;
   }

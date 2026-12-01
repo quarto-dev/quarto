@@ -2439,9 +2439,9 @@
                 <array>
                   <dict>
                     <key>begin</key>
-                    <string>^\s*(/\*{3,}\s*[rR])\s*$</string>
+                    <string>(?:^|\G)\s*(/\*{3,}\s*[rR])\s*$</string>
                     <key>end</key>
-                    <string>^\s*(\*+/)</string>
+                    <string>(?:^|\G)\s*(\*+/)</string>
                     <key>beginCaptures</key>
                     <dict>
                       <key>1</key>

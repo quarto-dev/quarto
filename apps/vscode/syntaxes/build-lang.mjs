@@ -207,8 +207,8 @@ const languages = [
     // R code in a /*** R ... */ comment, which Rcpp::sourceCpp() runs after
     // compiling the code (knitr compiles Rcpp and cpp cells with it). The
     // delimiters are the ones sourceCpp() looks for
-    bodyPatterns: String.raw`- begin: ^\s*(/\*{3,}\s*[rR])\s*$
-  end: ^\s*(\*+/)
+    bodyPatterns: String.raw`- begin: (^|\G)\s*(/\*{3,}\s*[rR])\s*$
+  end: (^|\G)\s*(\*+/)
   beginCaptures:
     '1': {name: 'comment.block.cpp punctuation.definition.comment.begin.cpp'}
   endCaptures:

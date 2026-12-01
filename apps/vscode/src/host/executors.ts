@@ -21,7 +21,7 @@ export interface CellExecutor {
   executeAtPosition?: (uri: Uri, pos: Position) => Promise<Position>;
   executeInlineCells?: (documentUri: Uri, cellRanges: Range[], executionMetadata?: Record<string, unknown>[]) => Promise<void>;
   // the cell can only run as a whole (e.g. C++ in an Rcpp cell), so running
-  // the current line or statement runs the whole cell instead
+  // the current line, statement or selection runs the whole cell instead
   runsWholeCell?: boolean;
 }
 

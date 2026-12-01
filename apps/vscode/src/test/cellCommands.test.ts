@@ -209,8 +209,8 @@ suite("Run commands on {Rcpp} cells", function () {
 
   const wrap = (code: string) => `sourceCpp(${code.trim()})`;
 
-  /** Runs `commandId` from `line` in `qmd`, answering which executor ran which code. */
-  async function run(commandId: string, line: number, qmd = kQmd): Promise<Record<string, string[]>> {
+  /** Runs `commandId` from `at` (a line or a selection) in `qmd`, answering which executor ran which code. */
+  async function run(commandId: string, at: number | vscode.Selection, qmd = kQmd): Promise<Record<string, string[]>> {
     const ran: Record<string, string[]> = {};
     const executorFor = (language: string): CellExecutor => ({
       // like Positron's, the Rcpp executor runs its cells as sourceCpp() calls
@@ -232,7 +232,7 @@ suite("Run commands on {Rcpp} cells", function () {
 
     const doc = await vscode.workspace.openTextDocument({ language: "quarto", content: qmd });
     const editor = await vscode.window.showTextDocument(doc);
-    editor.selection = new vscode.Selection(line, 0, line, 0);
+    editor.selection = typeof at === "number" ? new vscode.Selection(at, 0, at, 0) : at;
 
     await command!.execute();
     return ran;
@@ -264,6 +264,23 @@ suite("Run commands on {Rcpp} cells", function () {
 
   test("Run Current on a line of an {Rcpp} cell runs the whole cell, without its options", async function () {
     assert.deepStrictEqual(await run("quarto.runCurrent", kCppLine), {
+      // eslint-disable-next-line @typescript-eslint/naming-convention
+      Rcpp: ["sourceCpp(int one() { return 1; })"],
+    });
+  });
+
+  // `one()` in `int one() { return 1; }`: C++ that wouldn't compile on its own
+  const kCppSelection = new vscode.Selection(kCppLine, 4, kCppLine, 9);
+
+  test("Run Current with a selection in an {Rcpp} cell runs the whole cell", async function () {
+    assert.deepStrictEqual(await run("quarto.runCurrent", kCppSelection), {
+      // eslint-disable-next-line @typescript-eslint/naming-convention
+      Rcpp: ["sourceCpp(int one() { return 1; })"],
+    });
+  });
+
+  test("Run Selection with a selection in an {Rcpp} cell runs the whole cell", async function () {
+    assert.deepStrictEqual(await run("quarto.runSelection", kCppSelection), {
       // eslint-disable-next-line @typescript-eslint/naming-convention
       Rcpp: ["sourceCpp(int one() { return 1; })"],
     });

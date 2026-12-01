@@ -292,6 +292,7 @@ suite("Positron: {Rcpp} cells with inline output", function () {
   const globalWithApi = globalThis as { acquirePositronApi?: () => unknown; };
   let originalAcquire: (() => unknown) | undefined;
   const disposables: vscode.Disposable[] = [];
+  const tempDirs: vscode.Uri[] = [];
   let previousInline: boolean | undefined;
 
   const kQmd = [
@@ -328,6 +329,9 @@ suite("Positron: {Rcpp} cells with inline output", function () {
       "quarto.inlineOutput.enabled", previousInline, vscode.ConfigurationTarget.Global
     );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    for (const dir of tempDirs.splice(0)) {
+      await vscode.workspace.fs.delete(dir, { recursive: true, useTrash: false });
+    }
   });
 
   /** Runs `commandId` from `line` of a saved copy of the document, answering the runtime calls. */
@@ -358,6 +362,7 @@ suite("Positron: {Rcpp} cells with inline output", function () {
     });
 
     const dir = vscode.Uri.joinPath(vscode.Uri.file(os.tmpdir()), `quarto-rcpp-${Date.now()}`);
+    tempDirs.push(dir);
     const uri = vscode.Uri.joinPath(dir, "rcpp.qmd");
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(kQmd));
     const doc = await vscode.workspace.openTextDocument(uri);

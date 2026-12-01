@@ -2,6 +2,7 @@
 
 ## 1.141.0 (Unreleased)
 
+- `{Rcpp}` cells are now highlighted as C++ in both the source and visual editors. In the source editor, R code in a `/*** R` block, which `Rcpp::sourceCpp()` runs after compiling, is highlighted as R (<https://github.com/quarto-dev/quarto/pull/1243>).
 
 ## 1.140.0 (Release on 2026-11-30)
 

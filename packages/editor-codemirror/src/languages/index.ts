@@ -83,6 +83,10 @@ export function createLanguageMode(lang: string) : Language  | null {
     case 'ojs':
       lang = 'javascript';
       break;
+    case 'Rcpp':
+    case 'rcpp':
+      lang = 'cpp';
+      break;
   }
 
   switch(lang) {

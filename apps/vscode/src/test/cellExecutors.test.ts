@@ -17,6 +17,7 @@ import {
   positronCellCodeForRuntime,
   hostRunsHostedCellsInline,
   kHostHostedCellLanguagesCommand,
+  resetHostedCellLanguages,
 } from "../host/positron";
 import { TestLogOutputChannel } from "./fixtures/test-log-output-channel";
 import { cellOptions } from "../providers/cell/options";
@@ -383,6 +384,11 @@ suite("Rcpp cells in Positron", function () {
     return vscode.commands.registerCommand(kHostHostedCellLanguagesCommand, answer);
   }
 
+  // each test stubs the command its own way
+  setup(function () {
+    resetHostedCellLanguages();
+  });
+
   test("run in the r runtime, so they run together with {r} cells", function () {
     assert.strictEqual(positronRuntimeLanguage("Rcpp", true, () => false), "r");
     assert.strictEqual(positronRuntimeLanguage("Rcpp", false, () => false), "r");
@@ -421,9 +427,40 @@ suite("Rcpp cells in Positron", function () {
     } finally {
       stub.dispose();
     }
+    resetHostedCellLanguages();
     stub = stubHostedLanguages(() => { throw new Error("boom"); });
     try {
       assert.strictEqual(await hostRunsHostedCellsInline("Rcpp", new TestLogOutputChannel()), false);
+    } finally {
+      stub.dispose();
+    }
+  });
+
+  test("ask Positron for its hosted cell languages once, after it answers a list", async function () {
+    let asked = 0;
+    const stub = stubHostedLanguages(() => { asked++; return ["rcpp"]; });
+    try {
+      assert.strictEqual(await hostRunsHostedCellsInline("Rcpp"), true);
+      assert.strictEqual(await hostRunsHostedCellsInline("Rcpp"), true);
+      assert.strictEqual(asked, 1);
+    } finally {
+      stub.dispose();
+    }
+  });
+
+  test("ask Positron again while its command is missing or fails", async function () {
+    assert.strictEqual(await hostRunsHostedCellsInline("Rcpp"), false);
+    let fail = true;
+    const stub = stubHostedLanguages(() => {
+      if (fail) {
+        throw new Error("boom");
+      }
+      return ["rcpp"];
+    });
+    try {
+      assert.strictEqual(await hostRunsHostedCellsInline("Rcpp", new TestLogOutputChannel()), false);
+      fail = false;
+      assert.strictEqual(await hostRunsHostedCellsInline("Rcpp"), true);
     } finally {
       stub.dispose();
     }

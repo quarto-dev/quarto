@@ -305,27 +305,44 @@ export function positronCellCodeForRuntime(language: string, code: string): stri
 export const kHostHostedCellLanguagesCommand = "_quartoHostedCellLanguages";
 
 /**
+ * The languages that Positron's hosted cell languages command answered, once
+ * it answered a list. The list does not change while Positron runs.
+ */
+let hostedCellLanguages: string[] | undefined;
+
+/** Forgets the hosted cell languages that Positron answered, for tests. */
+export function resetHostedCellLanguages() {
+  hostedCellLanguages = undefined;
+}
+
+/**
  * Whether Positron runs `language` cells with inline output, though no runtime
  * of that language exists, because it runs them as code in a host language.
- * The command is probed for on each call, because Positron can register it
- * after this extension activates.
+ * Until the command answers a list, it is probed for on each call, because
+ * Positron can register it after this extension activates.
  */
 export async function hostRunsHostedCellsInline(
   language: string,
   outputChannel?: vscode.LogOutputChannel
 ): Promise<boolean> {
-  // `false` keeps the underscore-prefixed id we are looking for
-  const all = await vscode.commands.getCommands(false);
-  if (!all.includes(kHostHostedCellLanguagesCommand)) {
-    return false;
+  if (hostedCellLanguages === undefined) {
+    // `false` keeps the underscore-prefixed id we are looking for
+    const all = await vscode.commands.getCommands(false);
+    if (!all.includes(kHostHostedCellLanguagesCommand)) {
+      return false;
+    }
+    try {
+      const languages = await vscode.commands.executeCommand<unknown>(kHostHostedCellLanguagesCommand);
+      if (!Array.isArray(languages)) {
+        return false;
+      }
+      hostedCellLanguages = languages;
+    } catch (err) {
+      outputChannel?.warn(`${kHostHostedCellLanguagesCommand} failed: ${err}`);
+      return false;
+    }
   }
-  try {
-    const languages = await vscode.commands.executeCommand<unknown>(kHostHostedCellLanguagesCommand);
-    return Array.isArray(languages) && languages.includes(language.toLowerCase());
-  } catch (err) {
-    outputChannel?.warn(`${kHostHostedCellLanguagesCommand} failed: ${err}`);
-    return false;
-  }
+  return hostedCellLanguages.includes(language.toLowerCase());
 }
 
 /**

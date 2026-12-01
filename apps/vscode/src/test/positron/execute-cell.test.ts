@@ -282,7 +282,7 @@ suite("Positron: cell execution", function () {
 
 /**
  * {Rcpp} cells with inline output on, in a file-backed knitr document (inline
- * output needs a file). Positron builds with posit-dev/positron#17468 list
+ * output needs a file). Positron builds with posit-dev/positron#17563 list
  * Rcpp through `_quartoHostedCellLanguages`; the test Positron may not, so the
  * command is stubbed where a test needs it.
  */
@@ -321,6 +321,8 @@ suite("Positron: {Rcpp} cells with inline output", function () {
 
   teardown(async function () {
     disposables.splice(0).forEach((d) => d.dispose());
+    // the extension keeps the languages that a stubbed command answered
+    await vscode.commands.executeCommand("quarto.test_resetHostedCellLanguages");
     if (originalAcquire !== undefined) {
       globalWithApi.acquirePositronApi = originalAcquire;
       originalAcquire = undefined;

@@ -193,11 +193,13 @@ abstract class RunCommand {
   }
 
   // Run cells that share a runtime, through the executor of `language` (e.g.
-  // the first cell's). When some of them run as code of another language
-  // (e.g. {Rcpp} cells, compiled in R, with {r} cells), that executor would
-  // run them all as its own language's cells, so they run through the
-  // runtime's executor as that code instead, and inline only when every
-  // cell's language can run inline. Answers whether anything ran.
+  // the first cell's, or in the visual editor the active cell's, which need
+  // not be among `cells`). That executor runs every cell as a `language`
+  // cell. When that would run some cell as other code than its own language
+  // does (e.g. an {r} cell compiled with sourceCpp() by the {Rcpp} executor,
+  // or an {Rcpp} cell run as R by the {r} executor), the cells run through
+  // the runtime's executor as the runtime's code instead, and inline only
+  // when every cell's language can run inline. Answers whether anything ran.
   protected async runCells(document: TextDocument, language: string, cells: CellToRun[]): Promise<boolean> {
     if (cells.length === 0) {
       return false;
@@ -207,10 +209,11 @@ abstract class RunCommand {
       return false;
     }
 
+    const codeForRuntime = (cellLanguage: string, code: string) =>
+      this.host_.cellCodeForRuntime?.(cellLanguage, code, document, this.engine_) ?? code;
     let code = cells.map((cell) => cell.code);
-    const hostCode = cells.map((cell) =>
-      this.host_.cellCodeForRuntime?.(cell.language, cell.code, document, this.engine_) ?? cell.code);
-    if (cells.some((cell) => cell.language !== language) && hostCode.some((c, i) => c !== code[i])) {
+    const hostCode = cells.map((cell) => codeForRuntime(cell.language, cell.code));
+    if (cells.some((cell, i) => codeForRuntime(language, cell.code) !== hostCode[i])) {
       const runtimeExecutor = await this.cellExecutorForLanguage(this.runtimeOf(document)(language), document, this.engine_);
       if (!runtimeExecutor) {
         return false;

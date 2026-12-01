@@ -209,9 +209,8 @@ suite("Run commands on {Rcpp} cells", function () {
 
   const wrap = (code: string) => `sourceCpp(${code.trim()})`;
 
-  /** Runs `commandId` from `at` (a line or a selection) in `qmd`, answering which executor ran which code. */
-  async function run(commandId: string, at: number | vscode.Selection, qmd = kQmd): Promise<Record<string, string[]>> {
-    const ran: Record<string, string[]> = {};
+  /** A fake host and the `commandId` command, recording which executor ran which code in `ran`. */
+  function commandFor(commandId: string, ran: Record<string, string[]>) {
     const executorFor = (language: string): CellExecutor => ({
       // like Positron's, the Rcpp executor runs its cells as sourceCpp() calls
       execute: async (blocks: string[]) => {
@@ -229,12 +228,45 @@ suite("Run commands on {Rcpp} cells", function () {
     // and untitled documents reuse their URIs
     const command = cellCommands(host, new MarkdownEngine()).find((c) => c.id === commandId);
     assert.ok(command, `expected a ${commandId} command`);
+    return command!;
+  }
+
+  /** Runs `commandId` from `at` (a line or a selection) in `qmd`, answering which executor ran which code. */
+  async function run(commandId: string, at: number | vscode.Selection, qmd = kQmd): Promise<Record<string, string[]>> {
+    const ran: Record<string, string[]> = {};
+    const command = commandFor(commandId, ran);
 
     const doc = await vscode.workspace.openTextDocument({ language: "quarto", content: qmd });
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = typeof at === "number" ? new vscode.Selection(at, 0, at, 0) : at;
 
-    await command!.execute();
+    await command.execute();
+    return ran;
+  }
+
+  /**
+   * Runs `commandId` in the visual editor, from the active one of `blocks`,
+   * answering which executor ran which code. The test bundle has its own copy
+   * of `VisualEditorProvider`, so it can't find the extension's visual editor:
+   * this calls the command's visual editor path with a fake editor instead.
+   */
+  async function runVisual(commandId: string, blocks: Array<{ language: string; code: string; active?: boolean; }>) {
+    const ran: Record<string, string[]> = {};
+    const command = commandFor(commandId, ran) as unknown as {
+      doExecuteVisualMode(editor: unknown, context: unknown): Promise<void>;
+    };
+    const editor = {
+      document: { uri: vscode.Uri.parse("untitled:visual.qmd"), isUntitled: true },
+      hasFocus: async () => true,
+      activate: async () => { },
+    };
+    const active = blocks.find((b) => b.active)!;
+    await command.doExecuteVisualMode(editor, {
+      activeLanguage: active.language,
+      blocks: blocks.map((b, pos) => ({ pos, language: b.language, code: b.code, active: !!b.active })),
+      selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+      selectedText: "",
+    });
     return ran;
   }
 
@@ -251,6 +283,27 @@ suite("Run commands on {Rcpp} cells", function () {
   test("Run Cells Above runs {Rcpp} cells above an {r} cell in R", async function () {
     assert.deepStrictEqual(await run("quarto.runCellsAbove", kLastLine), {
       r: ["sourceCpp(int one() { return 1; })", "one()"],
+    });
+  });
+
+  // in the visual editor, an active {Rcpp} cell between two {r} cells: Run
+  // Above and Run Below run the cells of the active cell's runtime, but not
+  // the active cell itself, so they run only {r} cells
+  const kVisualCppBetween = [
+    { language: "r", code: "x <- 1\n" },
+    { language: "Rcpp", code: "int one() { return 1; }\n", active: true },
+    { language: "r", code: "one()\n" },
+  ];
+
+  test("Run Cells Above from an {Rcpp} cell in the visual editor runs the {r} cells above as R", async function () {
+    assert.deepStrictEqual(await runVisual("quarto.runCellsAbove", kVisualCppBetween), {
+      r: ["x <- 1"],
+    });
+  });
+
+  test("Run Cells Below from an {Rcpp} cell in the visual editor runs the {r} cells below as R", async function () {
+    assert.deepStrictEqual(await runVisual("quarto.runCellsBelow", kVisualCppBetween), {
+      r: ["one()"],
     });
   });
 

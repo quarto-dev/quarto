@@ -4,7 +4,9 @@
  * Copyright (C) 2026 by Posit Software, PBC
  */
 
+import { Disposable, Uri } from "vscode";
 import { QuartoContext } from "quarto-core";
+import { previewLinkHandlers } from "./providers/preview/preview-link-handlers";
 
 /**
  * Public API for the Quarto extension.
@@ -25,6 +27,10 @@ import { QuartoContext } from "quarto-core";
  *   getQuartoPath(): string | undefined;
  *   getQuartoVersion(): string | undefined;
  *   isQuartoAvailable(): boolean;
+ *   registerPreviewLinkHandler(
+ *     scheme: string,
+ *     handler: (uri: vscode.Uri) => unknown
+ *   ): vscode.Disposable;
  * }
  *
  * // Then use it like this:
@@ -58,6 +64,39 @@ export interface QuartoExtensionApi {
    * Check if Quarto is available.
    */
   isQuartoAvailable(): boolean;
+
+  /**
+   * Handle links with a custom URI scheme in the Quarto preview.
+   *
+   * When the user clicks a link with this scheme in the integrated preview,
+   * Quarto calls the handler instead of opening the link externally. Only one
+   * handler can own a scheme. The `http` and `https` schemes are reserved.
+   *
+   * The link comes from document content. The handler must treat it as
+   * untrusted input and decide what is safe to do, for example check
+   * workspace trust or an allowlist before it runs a command.
+   *
+   * For example, an extension can support `command:` links:
+   *
+   * ```typescript
+   * context.subscriptions.push(
+   *   api.registerPreviewLinkHandler("command", async (uri) => {
+   *     if (!vscode.workspace.isTrusted || !allowed.includes(uri.path)) {
+   *       return;
+   *     }
+   *     const args = uri.query ? JSON.parse(uri.query) : [];
+   *     await vscode.commands.executeCommand(uri.path, ...args);
+   *   })
+   * );
+   * ```
+   *
+   * @returns A disposable that removes the handler.
+   * @throws If the scheme is invalid, reserved, or already has a handler.
+   */
+  registerPreviewLinkHandler(
+    scheme: string,
+    handler: (uri: Uri) => unknown
+  ): Disposable;
 }
 
 /**
@@ -81,6 +120,10 @@ export function createQuartoExtensionApi(quartoContext: QuartoContext): QuartoEx
 
     isQuartoAvailable(): boolean {
       return quartoContext.available;
+    },
+
+    registerPreviewLinkHandler(scheme, handler): Disposable {
+      return previewLinkHandlers.register(scheme, handler);
     },
   };
 }

@@ -181,7 +181,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
   commands.push(...reflowCommands(engine));
 
   // lets tests stub Positron's hosted cell languages command per test
-  commands.push({ id: "quarto.test_resetHostedCellLanguages", execute: resetHostedCellLanguages });
+  if (context.extensionMode === vscode.ExtensionMode.Test) {
+    commands.push({ id: "quarto.test_resetHostedCellLanguages", execute: resetHostedCellLanguages });
+  }
 
   // provide code lens (conditionally in Positron based on inline output setting)
   const isPositron = tryAcquirePositronApi();

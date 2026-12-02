@@ -38,7 +38,7 @@ import { insertCommands } from "./providers/insert";
 import { registerOutlineConfigListener, symbolsCommands } from "./providers/symbols";
 import { activateDiagram } from "./providers/diagram/diagram";
 import { activateCodeFormatting } from "./providers/format";
-import { activateOptionEnterProvider } from "./providers/option";
+import { activateContinueCellOptionsOnEnter } from "./providers/cell/options-enter";
 import { activateBackgroundHighlighter } from "./providers/background";
 import { activateYamlLinks } from "./providers/yaml-links";
 import { activateYamlFilepathCompletions } from "./providers/yaml-filepath-completions";
@@ -179,6 +179,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
   commands.push(...activateCodeFormatting(engine));
 
   commands.push(...reflowCommands(engine));
+  commands.push(...activateContinueCellOptionsOnEnter(context, engine));
 
   // lets tests stub Positron's hosted cell languages command per test
   if (context.extensionMode === vscode.ExtensionMode.Test) {
@@ -232,9 +233,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
 
   // provide file copy/drop handling
   activateCopyFiles(context);
-
-  // option enter handler
-  activateOptionEnterProvider(context, engine);
 
   // background highlighter
   activateBackgroundHighlighter(context, engine);

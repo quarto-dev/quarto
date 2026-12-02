@@ -384,6 +384,11 @@
         "category": "Quarto"
       },
       {
+        "command": "quarto.continueCellOptionsOnEnter",
+        "title": "Continue Cell Options on Enter",
+        "category": "Quarto"
+      },
+      {
         "command": "quarto.previewMath",
         "category": "Quarto",
         "title": "Preview Math"
@@ -509,6 +514,11 @@
         "key": "ctrl+shift+f4",
         "mac": "cmd+shift+f4",
         "when": "resourceScheme != untitled && editorLangId == quarto || resourceScheme != untitled && editorLangId == markdown"
+      },
+      {
+        "command": "quarto.continueCellOptionsOnEnter",
+        "key": "enter",
+        "when": "quarto.editor.cursorOnAnyCellOptionLine && editorTextFocus && editorLangId == quarto && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !codeActionMenuVisible"
       },
       {
         "command": "quarto.insertCodeCell",
@@ -795,6 +805,10 @@
         },
         {
           "command": "quarto.fileNewDocument",
+          "when": "false"
+        },
+        {
+          "command": "quarto.continueCellOptionsOnEnter",
           "when": "false"
         },
         {

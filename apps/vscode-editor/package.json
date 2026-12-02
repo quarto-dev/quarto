@@ -19,7 +19,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@fluentui/react-components": "^9.75.2",
+    "@fluentui/react-components": "^9.75.3",
     "core": "*",
     "core-browser": "*",
     "editor": "*",
@@ -37,7 +37,7 @@
   "devDependencies": {
     "@types/lodash.debounce": "^4.0.9",
     "@types/lodash.throttle": "^4.1.9",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.1",
     "@types/react-dom": "^19.3.0",
     "@types/vscode-webview": "^1.57.5",
     "eslint": "^10.15.0",

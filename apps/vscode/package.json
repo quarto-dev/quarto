@@ -1574,7 +1574,7 @@
     "eslint-config-custom-server": "*",
     "mocha": "^11.8.0",
     "ovsx": "^1.4.0",
-    "plist": "^5.1.1",
+    "plist": "^5.1.2",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vscode-languageserver": "^11.0.0",

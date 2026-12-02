@@ -21,7 +21,7 @@ import { Command } from "../../core/command";
 import { isQuartoDoc } from "../../core/doc";
 import { MarkdownEngine } from "../../markdown/engine";
 import {
-  anyLangOptionCommentPattern,
+  kAnyCellOptionRegExp,
   langCommentChars,
   langOptionCommentPattern,
 } from "./comment-chars";
@@ -29,10 +29,6 @@ import {
 // boolean context key that cheaply tells us if the cursor is
 // on a line with a known cell option pattern
 const kCursorOnAnyCellOptionLineContextKey = "quarto.editor.cursorOnAnyCellOptionLine";
-
-// a quick regex check to see if the cursor line contains ANY
-// known cell option pattern
-const kAnyCellOptionRegExp = anyLangOptionCommentPattern();
 
 export function activateContinueCellOptionsOnEnter(
   context: ExtensionContext,
@@ -153,7 +149,7 @@ function continueCellOptionsOnEnterEdit(
 
   if (!kAnyCellOptionRegExp.test(text)) {
     // quick confirmation that `kCursorOnAnyCellOptionLineContextKey` didn't lie
-    // to us
+    // to us, mainly to just be defensive!
     return undefined;
   }
 

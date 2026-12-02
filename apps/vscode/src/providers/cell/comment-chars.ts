@@ -97,15 +97,18 @@ export function langOptionCommentPattern(lang: string) {
 // like `langOptionCommentPattern()`, but detects any option comment pattern
 // across all languages. useful if you need a very quick check to see if you are
 // possibly on an option comment line, before doing some more expensive work.
-export function anyLangOptionCommentPattern() {
-  const comments = new Set<string>(Object.values(kLangAltOptionCommentChars).flat());
-  for (const chars of Object.values(kLangCommentChars)) {
-    if (!Array.isArray(chars)) {
-      comments.add(chars);
-    }
-  }
-  return new RegExp("^(?:" + [...comments].map(escapeRegExp).join("|") + ")\\s*\\|");
-}
+export const kAnyCellOptionRegExp = new RegExp(
+  "^(?:" +
+    [
+      ...new Set([
+        ...Object.values(kLangCommentChars).filter((chars) => typeof chars === "string"),
+        ...Object.values(kLangAltOptionCommentChars).flat(),
+      ]),
+    ]
+      .map(escapeRegExp)
+      .join("|") +
+    ")\\s*\\|"
+);
 
 export function escapeRegExp(str: string) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); // $& means the whole matched string

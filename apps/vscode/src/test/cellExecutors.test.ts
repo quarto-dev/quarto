@@ -22,6 +22,7 @@ import {
 import { TestLogOutputChannel } from "./fixtures/test-log-output-channel";
 import { cellOptions } from "../providers/cell/options";
 import { rcppWithSourceCpp } from "../host/executors";
+import { extensionHost } from "../host";
 
 suite("Code sent for execution", function () {
   const engine = new MarkdownEngine();
@@ -345,6 +346,23 @@ suite("Cells the host explains it cannot run", function () {
 });
 
 suite("Rcpp cells", function () {
+  test("are executable only in knitr documents", async function () {
+    const engine = new MarkdownEngine();
+    const doc = (header: string) => vscode.workspace.openTextDocument({
+      language: "quarto",
+      content: `${header}\`\`\`{python}\nx = 1\n\`\`\`\n\n\`\`\`{Rcpp}\nint one() { return 1; }\n\`\`\`\n`,
+    });
+    // the host this suite runs in: VS Code's, or Positron's
+    const host = extensionHost();
+    for (const knitr of ["---\nengine: knitr\n---\n\n", "```{r}\nx <- 1\n```\n\n"]) {
+      assert.ok(documentExecutableLanguages(host, await doc(knitr), engine).has("Rcpp"), knitr);
+    }
+    for (const other of ["---\nengine: jupyter\n---\n\n", ""]) {
+      const languages = documentExecutableLanguages(host, await doc(other), engine);
+      assert.ok(languages.has("python") && !languages.has("Rcpp"), other);
+    }
+  });
+
   test("are compiled with Rcpp::sourceCpp() in R", function () {
     assert.strictEqual(
       rcppWithSourceCpp("// [[Rcpp::export]]\nint one() { return 1; }"),
@@ -372,10 +390,10 @@ suite("Rcpp cells", function () {
 suite("Rcpp cells in Positron", function () {
   const engine = new MarkdownEngine();
 
-  async function rcppDoc() {
+  async function rcppDoc(engineName = "knitr") {
     return await vscode.workspace.openTextDocument({
       language: "quarto",
-      content: "```{Rcpp}\nint one() { return 1; }\n```\n",
+      content: `---\nengine: ${engineName}\n---\n\n\`\`\`{Rcpp}\nint one() { return 1; }\n\`\`\`\n`,
     });
   }
 
@@ -389,9 +407,19 @@ suite("Rcpp cells in Positron", function () {
     resetHostedCellLanguages();
   });
 
-  test("run in the r runtime, so they run together with {r} cells", function () {
+  test("run in the r runtime in knitr documents, so they run together with {r} cells", function () {
     assert.strictEqual(positronRuntimeLanguage("Rcpp", true, () => false), "r");
-    assert.strictEqual(positronRuntimeLanguage("Rcpp", false, () => false), "r");
+    // only knitr runs {Rcpp} cells at render
+    assert.strictEqual(positronRuntimeLanguage("Rcpp", false, () => false), undefined);
+  });
+
+  test("run only in knitr documents", async function () {
+    const host = positronExtensionHost();
+    assert.ok(documentExecutableLanguages(host, await rcppDoc(), engine).has("Rcpp"));
+    const jupyter = await rcppDoc("jupyter");
+    assert.ok(!documentExecutableLanguages(host, jupyter, engine).has("Rcpp"));
+    // and don't fall back to this extension's own Rcpp executor
+    assert.strictEqual(await host.cellExecutorForLanguage("Rcpp", jupyter, engine, true), undefined);
   });
 
   test("run in R as Rcpp::sourceCpp() calls, and other cells as they are", function () {

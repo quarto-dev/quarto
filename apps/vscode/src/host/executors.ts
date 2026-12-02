@@ -29,6 +29,15 @@ export function executableLanguages() {
   return kCellExecutors.map((executor) => executor.language);
 }
 
+// Cell languages that only knitr runs, through one of its engines (e.g. an
+// `{Rcpp}` cell, compiled by knitr's Rcpp engine). Quarto runs them only when
+// it renders a knitr document, so they run interactively only there too.
+const kKnitrOnlyLanguages: ReadonlySet<string> = new Set(["Rcpp"]);
+
+export function isKnitrOnlyLanguage(language: string) {
+  return kKnitrOnlyLanguages.has(language);
+}
+
 // This function is always used by the `defaultExtensionHost`, and is used
 // by the `hooksExtensionHost` as a backup. Please see `hooksExtensionHost`
 // how executors are retrieved in Positron.
@@ -199,6 +208,8 @@ function findExecutor(
     workspace.getConfiguration("quarto").get("cells.useReticulate", true)
   ) {
     return reticulateCellExecutor;
+  } else if (isKnitrOnlyLanguage(language) && !isKnitrDocument(document, engine)) {
+    return undefined;
   } else {
     return kCellExecutors.find((x) => x.language === language);
   }

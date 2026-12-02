@@ -7,7 +7,7 @@
 import vscode, { DocumentSelector, Disposable, WebviewPanelOptions, WebviewOptions, window } from "vscode";
 
 
-import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument } from "./executors";
+import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage } from "./executors";
 import { EditorToolbarProvider } from "./toolbar";
 import { positronExtensionHost } from "./positron";
 import { TextDocument } from "vscode";
@@ -130,8 +130,11 @@ function defaultExtensionHost(): ExtensionHost {
       const knitr = isKnitrDocument(document, engine);
 
       // jupyter python (as distinct from knitr python) doesn't work in visual mode b/c
-      // jupyter.execSelectionInteractive  wants a text editor to be active
-      return languages.filter(language => knitr || !visualMode || (language !== "python"));
+      // jupyter.execSelectionInteractive  wants a text editor to be active;
+      // knitr-only languages (e.g. Rcpp) run only in knitr documents
+      return languages.filter(language =>
+        knitr || (!isKnitrOnlyLanguage(language) && (!visualMode || language !== "python"))
+      );
     },
     cellExecutorForLanguage,
     // In contrast to the Positron-specific `hooksExtensionHost`, here in the default host we

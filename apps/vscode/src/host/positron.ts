@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import * as positron from 'positron';
 
 import { ExtensionHost, HostWebviewPanel, HostStatementRangeProvider, HostHelpTopicProvider } from '.';
-import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, pythonWithReticulate, rcppWithSourceCpp } from './executors';
+import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
 import { ExecuteQueue } from './execute-queue';
 import { MarkdownEngine } from '../markdown/engine';
 import { virtualDoc, adjustedPosition, unadjustedRange, withVirtualDocUri, VirtualDocStyle, unadjustedLine } from "../vdoc/vdoc";
@@ -213,7 +213,8 @@ const kGgsqlLanguage = "ggsql";
 /**
  * Cell languages that no runtime runs, but whose cells run as code in another
  * language's runtime, as knitr's engines do: an `{Rcpp}` cell is compiled in R
- * with `Rcpp::sourceCpp()`. Positron calls these hosted cell languages.
+ * with `Rcpp::sourceCpp()`. Positron calls these hosted cell languages. They
+ * run only in knitr documents, the only ones where render runs them.
  */
 const kHostedCellLanguages: ReadonlyMap<string, { hostLanguage: string; toHostCode: (code: string) => string; }> = new Map([
   ["Rcpp", { hostLanguage: "r", toHostCode: rcppWithSourceCpp }],
@@ -227,6 +228,9 @@ const kHostedCellLanguages: ReadonlyMap<string, { hostLanguage: string; toHostCo
  * document rendered with knitr, which runs `{sql}` cells with DBI against the
  * R connection the chunk names: ggsql would query another database than the
  * one the document renders from.
+ *
+ * A hosted cell (e.g. `{Rcpp}`) runs in its host language's runtime, but only
+ * in a knitr document: no other engine runs it at render.
  */
 export function positronRuntimeLanguage(
   language: string,
@@ -238,7 +242,7 @@ export function positronRuntimeLanguage(
   }
   const hosted = kHostedCellLanguages.get(language);
   if (hosted) {
-    return hosted.hostLanguage;
+    return knitr ? hosted.hostLanguage : undefined;
   }
   if (kPositronRuntimeLanguages.has(language) || hasRuntime(language)) {
     return language;
@@ -467,13 +471,15 @@ export function positronExtensionHost(outputChannel?: vscode.LogOutputChannel): 
   return {
     // supported executable languages (we delegate to the default for langugaes
     // w/o runtimes so we support all languages), plus any language with a
-    // Positron runtime, and sql when ggsql runs it in this document
+    // Positron runtime, and sql when ggsql runs it in this document; knitr-only
+    // languages (e.g. Rcpp) only in knitr documents
     executableLanguages: (_visualMode: boolean, document: vscode.TextDocument, engine: MarkdownEngine) => {
+      const knitr = isKnitrDocument(document, engine);
       const languages = new Set([...executableLanguages(), ...positronRuntimeLanguages()]);
-      if (positronRuntimeLanguage("sql", isKnitrDocument(document, engine))) {
+      if (positronRuntimeLanguage("sql", knitr)) {
         languages.add("sql");
       }
-      return [...languages];
+      return [...languages].filter((language) => knitr || !isKnitrOnlyLanguage(language));
     },
 
     // the runtime that runs a cell language, so that e.g. {sql} and {ggsql}

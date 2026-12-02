@@ -380,3 +380,73 @@ suite("Run Current in the visual editor with a missing extension", function () {
     assert.strictEqual(warnings, 1);
   });
 });
+
+suite("Run Current on an {Rcpp} cell that can't run", function () {
+  const kJupyterQmd = [
+    "---",
+    "engine: jupyter",
+    "---",
+    "",
+    "```{r}",
+    "one()",
+    "```",
+    "",
+    "```{Rcpp}",
+    "int one() { return 1; }",
+    "```",
+    "",
+  ].join("\n");
+  const kKnitrQmd = kJupyterQmd.replace("engine: jupyter", "engine: knitr");
+  const kCppLine = 9;
+
+  let warnings: string[] = [];
+  const showWarningMessage = vscode.window.showWarningMessage;
+  setup(function () {
+    warnings = [];
+    (vscode.window as { showWarningMessage: unknown }).showWarningMessage = async (message: string) => {
+      warnings.push(message);
+      return undefined;
+    };
+  });
+  teardown(async function () {
+    (vscode.window as { showWarningMessage: unknown }).showWarningMessage = showWarningMessage;
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  /** Runs Run Current on the {Rcpp} cell of `qmd` with a host that can't run it and explains when `explains`. */
+  async function runCurrent(qmd: string, explains: boolean): Promise<string[]> {
+    const explained: string[] = [];
+    const host = {
+      executableLanguages: () => ["r"],
+      cellExecutorForLanguage: async () => undefined,
+      explainNoExecutor: async (language: string) => {
+        explained.push(language);
+        return explains;
+      },
+    } as unknown as ExtensionHost;
+    const command = cellCommands(host, new MarkdownEngine()).find((c) => c.id === "quarto.runCurrent");
+    assert.ok(command, "expected a quarto.runCurrent command");
+
+    const doc = await vscode.workspace.openTextDocument({ language: "quarto", content: qmd });
+    const editor = await vscode.window.showTextDocument(doc);
+    editor.selection = new vscode.Selection(kCppLine, 0, kCppLine, 0);
+
+    await command!.execute();
+    assert.deepStrictEqual(explained, ["Rcpp"]);
+    return warnings;
+  }
+
+  test("in a document that isn't knitr, it says that {Rcpp} cells run only in knitr documents", async function () {
+    assert.deepStrictEqual(await runCurrent(kJupyterQmd, false), [
+      "Rcpp cells run only in documents that use the knitr engine.",
+    ]);
+  });
+
+  test("when the host explains, it says nothing more", async function () {
+    assert.deepStrictEqual(await runCurrent(kJupyterQmd, true), []);
+  });
+
+  test("in a knitr document, it says nothing about knitr", async function () {
+    assert.deepStrictEqual(await runCurrent(kKnitrQmd, false), []);
+  });
+});

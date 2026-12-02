@@ -44,7 +44,7 @@ import {
 } from "./executors";
 import { ExtensionHost } from "../../host";
 import { tryAcquirePositronApi } from "@posit-dev/positron";
-import { isKnitrDocument } from "../../host/executors";
+import { isKnitrDocument, isKnitrOnlyLanguage } from "../../host/executors";
 import { commands } from "vscode";
 import { virtualDocForCode, withVirtualDocUri } from "../../vdoc/vdoc";
 import { embeddedLanguage } from "../../vdoc/languages";
@@ -237,7 +237,14 @@ abstract class RunCommand {
   }
 
   private async explainNoExecutor(language: string, document: TextDocument): Promise<boolean> {
-    return (await this.host_.explainNoExecutor?.(language, document)) ?? false;
+    if (await this.host_.explainNoExecutor?.(language, document)) {
+      return true;
+    }
+    if (isKnitrOnlyLanguage(language) && !isKnitrDocument(document, this.engine_)) {
+      window.showWarningMessage(`${language} cells run only in documents that use the knitr engine.`);
+      return true;
+    }
+    return false;
   }
 
   private async hasExecutorForLanguage(language: string, document: TextDocument, engine: MarkdownEngine) {

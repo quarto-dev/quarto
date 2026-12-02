@@ -25,6 +25,7 @@
 
 import * as assert from "assert";
 import * as vscode from "vscode";
+import * as os from "os";
 import { extension } from "../extension";
 import { tryAcquirePositronApi } from "@posit-dev/positron";
 
@@ -276,6 +277,199 @@ suite("Positron: cell execution", function () {
     );
     assert.ok(String(call!.args[1]).includes("select 1 as x"));
     assert.ok(!String(call!.args[1]).includes("--|"), "cell options should be stripped");
+  });
+});
+
+/**
+ * {Rcpp} cells with inline output on, in a file-backed knitr document (inline
+ * output needs a file). Positron builds with posit-dev/positron#17563 list
+ * Rcpp through `_quartoHostedCellLanguages`; the test Positron may not, so the
+ * command is stubbed where a test needs it.
+ */
+suite("Positron: {Rcpp} cells with inline output", function () {
+  this.timeout(30000);
+
+  const globalWithApi = globalThis as { acquirePositronApi?: () => unknown; };
+  let originalAcquire: (() => unknown) | undefined;
+  const disposables: vscode.Disposable[] = [];
+  const tempDirs: vscode.Uri[] = [];
+  let previousInline: boolean | undefined;
+
+  const kQmd = [
+    "---",
+    "engine: knitr",
+    "---",
+    "",
+    "```{Rcpp}",
+    "//| label: cpp",
+    "// [[Rcpp::export]]",
+    "int one() { return 1; }",
+    "```",
+    "",
+    "```{r}",
+    "one()",
+    "```",
+    "",
+  ].join("\n");
+  const kCppLine = 7;
+
+  // {Rcpp} cells in a jupyter document (e.g. with an R kernel), which never
+  // runs them at render
+  const kJupyterQmd = [
+    "---",
+    "engine: jupyter",
+    "---",
+    "",
+    "```{r}",
+    "x <- 1",
+    "```",
+    "",
+    "```{Rcpp}",
+    "// [[Rcpp::export]]",
+    "int one() { return 1; }",
+    "```",
+    "",
+  ].join("\n");
+  const kJupyterRLine = 5;
+  const kJupyterCppStart = 8;
+
+  setup(async function () {
+    const config = vscode.workspace.getConfiguration();
+    previousInline = config.inspect<boolean>("quarto.inlineOutput.enabled")?.globalValue;
+    await config.update("quarto.inlineOutput.enabled", true, vscode.ConfigurationTarget.Global);
+  });
+
+  teardown(async function () {
+    disposables.splice(0).forEach((d) => d.dispose());
+    // the extension keeps the languages that a stubbed command answered
+    await vscode.commands.executeCommand("quarto.test_resetHostedCellLanguages");
+    if (originalAcquire !== undefined) {
+      globalWithApi.acquirePositronApi = originalAcquire;
+      originalAcquire = undefined;
+    }
+    await vscode.workspace.getConfiguration().update(
+      "quarto.inlineOutput.enabled", previousInline, vscode.ConfigurationTarget.Global
+    );
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    for (const dir of tempDirs.splice(0)) {
+      await vscode.workspace.fs.delete(dir, { recursive: true, useTrash: false });
+    }
+  });
+
+  /** Runs `commandId` from `line` of a saved copy of the document, answering the runtime calls. */
+  async function run(commandId: string, line: number, qmd = kQmd): Promise<RuntimeCall[]> {
+    const quarto = extension();
+    if (!quarto.isActive) {
+      await quarto.activate();
+    }
+
+    const calls: RuntimeCall[] = [];
+    originalAcquire = globalWithApi.acquirePositronApi;
+    const realApi = originalAcquire!() as { runtime: Record<string, unknown>; };
+    const fakeRuntime = new Proxy(realApi.runtime, {
+      get(target, prop, receiver) {
+        if (prop === "executeCode" || prop === "executeInlineCell") {
+          return (...args: unknown[]) => {
+            calls.push({ method: prop, args });
+            return Promise.resolve();
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    globalWithApi.acquirePositronApi = () => new Proxy(realApi, {
+      get(target, prop, receiver) {
+        return prop === "runtime" ? fakeRuntime : Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const dir = vscode.Uri.joinPath(vscode.Uri.file(os.tmpdir()), `quarto-rcpp-${Date.now()}`);
+    tempDirs.push(dir);
+    const uri = vscode.Uri.joinPath(dir, "rcpp.qmd");
+    await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(qmd));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const editor = await vscode.window.showTextDocument(doc);
+    editor.selection = new vscode.Selection(line, 0, line, 0);
+
+    await vscode.commands.executeCommand(commandId);
+    return calls;
+  }
+
+  async function positronListsHostedLanguages(): Promise<boolean> {
+    return (await vscode.commands.getCommands(false)).includes("_quartoHostedCellLanguages");
+  }
+
+  /** Stands in for the command, unless this Positron has it. */
+  async function stubHostedLanguages() {
+    if (!(await positronListsHostedLanguages())) {
+      disposables.push(vscode.commands.registerCommand("_quartoHostedCellLanguages", () => ["rcpp"]));
+    }
+  }
+
+  /** Skips a test of Positron builds without the command. */
+  async function skipIfPositronListsHostedLanguages(context: Mocha.Context) {
+    if (await positronListsHostedLanguages()) {
+      context.skip();
+    }
+  }
+
+  test("Run Current on a line of an {Rcpp} cell runs the whole cell inline", async function () {
+    await stubHostedLanguages();
+    const calls = await run("quarto.runCurrent", kCppLine);
+    const call = calls.find((c) => c.method === "executeInlineCell");
+    assert.ok(call, `expected an inline run. Observed: ${describe(calls)}`);
+    const ranges = call!.args[1] as vscode.Range[];
+    assert.strictEqual(ranges.length, 1);
+    assert.ok(ranges[0].start.line <= 5 && ranges[0].end.line >= 7, "the range should cover the cell");
+  });
+
+  test("Run All Cells runs the {Rcpp} and {r} cells inline together", async function () {
+    await stubHostedLanguages();
+    const calls = await run("quarto.runAllCells", 0);
+    const call = calls.find((c) => c.method === "executeInlineCell");
+    assert.ok(call, `expected an inline run. Observed: ${describe(calls)}`);
+    assert.strictEqual((call!.args[1] as vscode.Range[]).length, 2);
+  });
+
+  test("without Positron support, an {Rcpp} cell compiles in the R console", async function () {
+    await skipIfPositronListsHostedLanguages(this);
+    const calls = await run("quarto.runCurrent", kCppLine);
+    assert.ok(!calls.some((c) => c.method === "executeInlineCell"), `expected no inline run. Observed: ${describe(calls)}`);
+    const call = calls.find((c) => c.method === "executeCode" && c.args[0] === "r");
+    assert.ok(call, `expected executeCode('r', ...). Observed: ${describe(calls)}`);
+    assert.ok(String(call!.args[1]).startsWith("Rcpp::sourceCpp(code = "));
+    assert.ok(!String(call!.args[1]).includes("//|"), "cell options should be stripped");
+  });
+
+  test("without Positron support, Run All Cells compiles the {Rcpp} cell and runs the {r} cell in the R console", async function () {
+    await skipIfPositronListsHostedLanguages(this);
+    const calls = await run("quarto.runAllCells", 0);
+    assert.ok(!calls.some((c) => c.method === "executeInlineCell"), `expected no inline run. Observed: ${describe(calls)}`);
+    const code = calls.filter((c) => c.method === "executeCode" && c.args[0] === "r").map((c) => String(c.args[1]));
+    assert.strictEqual(code.length, 2, `Observed: ${describe(calls)}`);
+    assert.ok(code[0].startsWith("Rcpp::sourceCpp(code = "));
+    assert.strictEqual(code[1].trim(), "one()");
+  });
+
+  test("in a document that isn't knitr, Run Current on an {Rcpp} cell runs nothing", async function () {
+    await stubHostedLanguages();
+    const calls = await run("quarto.runCurrent", kJupyterCppStart + 2, kJupyterQmd);
+    assert.strictEqual(calls.length, 0, `expected no run. Observed: ${describe(calls)}`);
+  });
+
+  test("in a document that isn't knitr, Run All Cells from an {r} cell leaves out the {Rcpp} cell", async function () {
+    await stubHostedLanguages();
+    const calls = await run("quarto.runAllCells", kJupyterRLine, kJupyterQmd);
+    assert.ok(calls.length > 0, "expected the {r} cell to run");
+    assert.ok(
+      !calls.some((c) => c.method === "executeCode" && String(c.args[1]).includes("sourceCpp")),
+      `expected no sourceCpp() call. Observed: ${describe(calls)}`
+    );
+    for (const call of calls.filter((c) => c.method === "executeInlineCell")) {
+      for (const range of call.args[1] as vscode.Range[]) {
+        assert.ok(range.end.line < kJupyterCppStart, `the {Rcpp} cell ran inline. Observed: ${describe(calls)}`);
+      }
+    }
   });
 });
 

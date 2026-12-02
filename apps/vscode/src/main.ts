@@ -28,7 +28,7 @@ import { activateZotero } from "./providers/zotero/zotero";
 import { extensionHost } from "./host";
 import { detectCellFeatureOwnership } from "./host/cell-features";
 import { setVdocTempFileLogger } from "./vdoc/vdoc-tempfile";
-import { isInlineOutputEnabled, kInlineOutputEnabledSetting, kInlineOutputEnabledSettingDeprecated, trackRuntimeLanguages } from "./host/positron";
+import { isInlineOutputEnabled, kInlineOutputEnabledSetting, kInlineOutputEnabledSettingDeprecated, resetHostedCellLanguages, trackRuntimeLanguages } from "./host/positron";
 import { initQuartoContext, getSourceDescription } from "quarto-core";
 import { configuredQuartoPath } from "./core/quarto";
 import { activateDenoConfig } from "./providers/deno-config";
@@ -179,6 +179,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
   commands.push(...activateCodeFormatting(engine));
 
   commands.push(...reflowCommands(engine));
+
+  // lets tests stub Positron's hosted cell languages command per test
+  if (context.extensionMode === vscode.ExtensionMode.Test) {
+    commands.push({ id: "quarto.test_resetHostedCellLanguages", execute: resetHostedCellLanguages });
+  }
 
   // provide code lens (conditionally in Positron based on inline output setting)
   const isPositron = tryAcquirePositronApi();

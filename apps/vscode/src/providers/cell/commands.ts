@@ -169,8 +169,8 @@ abstract class RunCommand {
     block?: Token
   ): Promise<void>;
 
-  protected async cellExecutorForLanguage(language: string, document: TextDocument, engine: MarkdownEngine) {
-    return await this.host_.cellExecutorForLanguage(language, document, engine);
+  protected async cellExecutorForLanguage(language: string, document: TextDocument, engine: MarkdownEngine, silent?: boolean) {
+    return await this.host_.cellExecutorForLanguage(language, document, engine, silent);
   }
 
   protected executableLanguages(document: TextDocument) {
@@ -442,8 +442,9 @@ class RunCurrentCommand extends RunCommand implements Command {
     const activeBlock = context.blocks.find(block => block.active);
 
     // a cell that can only run as a whole runs as a whole, also with a selection
+    // (a silent check: the paths below warn about a missing extension)
     if (activeBlock) {
-      const executor = await this.cellExecutorForLanguage(activeBlock.language, editor.document, this.engine_);
+      const executor = await this.cellExecutorForLanguage(activeBlock.language, editor.document, this.engine_, true);
       if (executor?.runsWholeCell) {
         await this.runVisualBlock(editor, activeBlock);
         return;

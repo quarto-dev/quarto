@@ -339,3 +339,44 @@ suite("Run commands on {Rcpp} cells", function () {
     });
   });
 });
+
+suite("Run Current in the visual editor with a missing extension", function () {
+  teardown(async function () {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("Run Current with a selection warns once about the missing extension", async function () {
+    // a host whose julia executor needs an extension that isn't installed:
+    // each lookup that isn't silent would show the warning
+    let warnings = 0;
+    const host = {
+      executableLanguages: () => ["julia"],
+      cellExecutorForLanguage: async (_language: string, _document: unknown, _engine: unknown, silent?: boolean) => {
+        if (!silent) {
+          warnings++;
+        }
+        return undefined;
+      },
+    } as unknown as ExtensionHost;
+    const command = cellCommands(host, new MarkdownEngine()).find((c) => c.id === "quarto.runCurrent") as unknown as {
+      doExecuteVisualMode(editor: unknown, context: unknown): Promise<void>;
+    };
+    assert.ok(command, "expected a quarto.runCurrent command");
+
+    await command.doExecuteVisualMode(
+      {
+        document: { uri: vscode.Uri.parse("untitled:visual.qmd"), isUntitled: true },
+        hasFocus: async () => true,
+        activate: async () => { },
+      },
+      {
+        activeLanguage: "julia",
+        blocks: [{ pos: 0, language: "julia", code: "x = 1\n", active: true }],
+        selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        selectedText: "x",
+      }
+    );
+
+    assert.strictEqual(warnings, 1);
+  });
+});

@@ -1559,7 +1559,7 @@
   "devDependencies": {
     "@types/lodash.debounce": "^4.0.9",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^22.20.5",
+    "@types/node": "^22.20.7",
     "@types/picomatch": "^4.0.3",
     "@types/semver": "^7.8.0",
     "@types/tmp": "^0.2.6",
@@ -1574,7 +1574,7 @@
     "eslint-config-custom-server": "*",
     "mocha": "^11.8.0",
     "ovsx": "^1.4.0",
-    "plist": "^5.1.1",
+    "plist": "^5.1.2",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vscode-languageserver": "^11.0.1",

@@ -218,9 +218,9 @@ function continueBlockCommentCellOptionsOnEnterEdit(
   text: string,
   cursor: Position,
   indent: string,
-  optionComment: string,
-  optionCommentEnd: number,
-  closeComment: string
+  optionOpenComment: string,
+  optionOpenCommentEnd: number,
+  optionCloseComment: string
 ): ContinueCellOptionsOnEnterEdit | undefined {
   // the closing characters, with the spacing before them, at the end of the
   // line (e.g. `;` or ` */`)

@@ -181,6 +181,7 @@ function continueCellOptionsOnEnterEdit(
   }
 
   if (closeComment !== undefined) {
+    // block comments require a bit more work than standard line comments
     return continueBlockCommentCellOptionsOnEnterEdit(
       line.text,
       cursor,

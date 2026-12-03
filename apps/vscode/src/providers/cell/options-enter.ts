@@ -163,7 +163,7 @@ function continueCellOptionsOnEnterEdit(
   }
 
   const language = languageNameFromBlock(block);
-  const closeComment = langCommentChars(language)[1];
+  const optionCloseComment = langCommentChars(language)[1];
 
   const indent = line.text.slice(0, line.firstNonWhitespaceCharacterIndex);
   const optionComment = langOptionCommentPattern(language).exec(text)?.[0];

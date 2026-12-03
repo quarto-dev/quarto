@@ -101,8 +101,6 @@ export const kAnyCellOptionRegExp = new RegExp(
   "^(?:" +
     [
       ...new Set([
-        // the opening characters of block comments too, e.g. `/*` for c's
-        // `/*| ... */` (sas's `*| ... ;` shares its `*` with stata)
         ...Object.values(kLangCommentChars).map((chars) => typeof chars === "string" ? chars : chars[0]),
         ...Object.values(kLangAltOptionCommentChars).flat(),
       ]),

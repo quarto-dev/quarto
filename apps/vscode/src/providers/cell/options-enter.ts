@@ -163,8 +163,6 @@ function continueCellOptionsOnEnterEdit(
   }
 
   const language = languageNameFromBlock(block);
-  const optionCloseComment = langCommentChars(language)[1];
-
   const indent = line.text.slice(0, line.firstNonWhitespaceCharacterIndex);
   const optionComment = langOptionCommentPattern(language).exec(text)?.[0];
   if (!optionComment) {
@@ -180,7 +178,8 @@ function continueCellOptionsOnEnterEdit(
     return undefined;
   }
 
-  if (closeComment !== undefined) {
+  const optionCloseComment = langCommentChars(language)[1];
+  if (optionCloseComment !== undefined) {
     // block comments require a bit more work than standard line comments
     return continueBlockCommentCellOptionsOnEnterEdit(
       line.text,
@@ -188,7 +187,7 @@ function continueCellOptionsOnEnterEdit(
       indent,
       optionComment,
       optionCommentEnd,
-      closeComment
+      optionCloseComment
     );
   }
 
@@ -224,17 +223,17 @@ function continueBlockCommentCellOptionsOnEnterEdit(
 ): ContinueCellOptionsOnEnterEdit | undefined {
   // the closing characters, with the spacing before them, at the end of the
   // line (e.g. `;` or ` */`)
-  const closing = new RegExp("(\\s*" + escapeRegExp(closeComment) + ")\\s*$").exec(
-    text.slice(optionCommentEnd)
+  const closing = new RegExp("(\\s*" + escapeRegExp(optionCloseComment) + ")\\s*$").exec(
+    text.slice(optionOpenCommentEnd)
   );
   if (!closing) {
     // not a complete option line (yet), so leave it alone
     return undefined;
   }
   const close = closing[1];
-  const bodyEnd = optionCommentEnd + closing.index;
+  const bodyEnd = optionOpenCommentEnd + closing.index;
 
-  if (text.slice(optionCommentEnd, bodyEnd).trim() === "") {
+  if (text.slice(optionOpenCommentEnd, bodyEnd).trim() === "") {
     // there is no option on the line, i.e. user did `*| ;<Enter>`, we clear
     // this line and put the cursor back at the start of the indent
     return {
@@ -251,8 +250,8 @@ function continueBlockCommentCellOptionsOnEnterEdit(
     // before its closing characters
     return {
       range: new Range(lineEnd, lineEnd),
-      text: "\n" + indent + optionComment + close,
-      cursor: new Position(cursor.line + 1, optionCommentEnd),
+      text: "\n" + indent + optionOpenComment + close,
+      cursor: new Position(cursor.line + 1, optionOpenCommentEnd),
     };
   }
 
@@ -262,8 +261,8 @@ function continueBlockCommentCellOptionsOnEnterEdit(
   const after = text.slice(cursor.character).trimStart();
   return {
     range: new Range(cursor.line, 0, cursor.line, text.length),
-    text: before + close + "\n" + indent + optionComment + after,
-    cursor: new Position(cursor.line + 1, optionCommentEnd),
+    text: before + close + "\n" + indent + optionOpenComment + after,
+    cursor: new Position(cursor.line + 1, optionOpenCommentEnd),
   };
 }
 

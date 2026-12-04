@@ -68,13 +68,16 @@ export interface QuartoExtensionApi {
   /**
    * Handle links with a custom URI scheme in the Quarto preview.
    *
-   * When the user clicks a link with this scheme in the integrated preview,
-   * Quarto calls the handler instead of opening the link externally. Only one
-   * handler can own a scheme. The `http` and `https` schemes are reserved.
+   * When the integrated preview opens a link with this scheme, Quarto calls
+   * the handler instead of opening the link externally. Usually this happens
+   * when the user clicks the link. Only one handler can own a scheme. The
+   * `http` and `https` schemes are reserved.
    *
-   * The link comes from document content. The handler must treat it as
-   * untrusted input and decide what is safe to do, for example check
-   * workspace trust or an allowlist before it runs a command.
+   * The link comes from document content. Quarto ignores requests from frames
+   * that the document embeds, but script in the document itself can open a
+   * link without a user click. The handler must treat the link as untrusted
+   * input and decide what is safe to do, for example check workspace trust or
+   * an allowlist before it runs a command.
    *
    * For example, an extension can support `command:` links:
    *

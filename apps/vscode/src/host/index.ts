@@ -75,6 +75,14 @@ export interface ExtensionHost {
   cellRuntimeLanguage?(language: string, document: TextDocument, engine: MarkdownEngine): string | undefined;
 
   /**
+   * Identifies the session that runs `runtimeLanguage` cells of `document`
+   * (the ones with inline output when `inline`), and changes when that session
+   * restarts. Used to run a document's parameters cell again in a new
+   * session. Undefined when the host cannot tell.
+   */
+  cellSessionKey?(runtimeLanguage: string, document: TextDocument, inline: boolean): Promise<string | undefined>;
+
+  /**
    * The code that runs a `language` cell in its runtime, when cells of
    * several languages run together through the runtime's executor: e.g. an
    * `{Rcpp}` cell runs with `{r}` cells as an `Rcpp::sourceCpp()` call.

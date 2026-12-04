@@ -290,6 +290,50 @@ export async function hostExplainUnrunnableCell(
   }
 }
 
+// how many times each session has restarted or exited, by session id
+const sessionGenerations = new Map<string, number>();
+
+/**
+ * Identifies the console session that `runtimeLanguage` code runs in, and
+ * changes when that session restarts. Undefined when there is no such session
+ * yet, or when several could be the one.
+ */
+async function consoleSessionKey(runtimeLanguage: string): Promise<string | undefined> {
+  const runtime = tryAcquirePositronApi()?.runtime;
+  if (runtime === undefined) {
+    return undefined;
+  }
+  try {
+    const isConsoleFor = (session?: positron.BaseLanguageRuntimeSession) =>
+      session?.runtimeMetadata.languageId === runtimeLanguage &&
+      String(session.metadata.sessionMode) === "console";
+
+    let session = await runtime.getForegroundSession();
+    if (!isConsoleFor(session)) {
+      const candidates = (await runtime.getActiveSessions()).filter(isConsoleFor);
+      session = candidates.length === 1 ? candidates[0] : undefined;
+    }
+    if (session === undefined) {
+      return undefined;
+    }
+
+    const sessionId = session.metadata.sessionId;
+    if (!sessionGenerations.has(sessionId)) {
+      sessionGenerations.set(sessionId, 0);
+      // not disposed: it lives as long as the session does
+      session.onDidChangeRuntimeState?.((state) => {
+        // compared as strings: the `positron` module is types only
+        if (["restarting", "exited"].includes(String(state))) {
+          sessionGenerations.set(sessionId, (sessionGenerations.get(sessionId) ?? 0) + 1);
+        }
+      });
+    }
+    return `${sessionId}#${sessionGenerations.get(sessionId)}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The code that runs a `language` cell in its runtime: for a hosted cell
  * language such as Rcpp, the host language code that runs it; otherwise the
@@ -486,6 +530,9 @@ export function positronExtensionHost(outputChannel?: vscode.LogOutputChannel): 
     // cells run together
     cellRuntimeLanguage: (language: string, document: vscode.TextDocument, engine: MarkdownEngine) =>
       positronRuntimeLanguage(language, isKnitrDocument(document, engine)),
+
+    cellSessionKey: (runtimeLanguage: string, _document: vscode.TextDocument, inline: boolean) =>
+      inline ? Promise.resolve(undefined) : consoleSessionKey(runtimeLanguage),
 
     // e.g. an {Rcpp} cell run together with {r} cells is compiled in R
     cellCodeForRuntime: (language: string, code: string) =>

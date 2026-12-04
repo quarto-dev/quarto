@@ -21,6 +21,7 @@ import { Command } from "../../core/command";
 import { isQuartoDoc } from "../../core/doc";
 import { MarkdownEngine } from "../../markdown/engine";
 import {
+  escapeRegExp,
   kAnyCellOptionRegExp,
   langCommentChars,
   langOptionCommentPattern,
@@ -162,10 +163,6 @@ function continueCellOptionsOnEnterEdit(
   }
 
   const language = languageNameFromBlock(block);
-  if (langCommentChars(language).length !== 1) {
-    return undefined;
-  }
-
   const indent = line.text.slice(0, line.firstNonWhitespaceCharacterIndex);
   const optionComment = langOptionCommentPattern(language).exec(text)?.[0];
   if (!optionComment) {
@@ -179,6 +176,19 @@ function continueCellOptionsOnEnterEdit(
   const optionCommentEnd = indent.length + optionComment.length;
   if (cursor.character < optionCommentEnd) {
     return undefined;
+  }
+
+  const optionCloseComment = langCommentChars(language)[1];
+  if (optionCloseComment !== undefined) {
+    // block comments require a bit more work than standard line comments
+    return continueBlockCommentCellOptionsOnEnterEdit(
+      line.text,
+      cursor,
+      indent,
+      optionComment,
+      optionCommentEnd,
+      optionCloseComment
+    );
   }
 
   if (line.text.slice(optionCommentEnd).trim() === "") {
@@ -198,6 +208,62 @@ function continueCellOptionsOnEnterEdit(
       cursor: new Position(cursor.line + 1, optionCommentEnd),
     };
   }
+}
+
+// like the `#|` case, for languages whose option lines are block comments,
+// e.g. sas's `*| echo: false;` and c's `/*| echo: false */`. every option line
+// carries its own closing characters, so a continued line gets them too
+function continueBlockCommentCellOptionsOnEnterEdit(
+  text: string,
+  cursor: Position,
+  indent: string,
+  optionOpenComment: string,
+  optionOpenCommentEnd: number,
+  optionCloseComment: string
+): ContinueCellOptionsOnEnterEdit | undefined {
+  // the closing characters, with the spacing before them, at the end of the
+  // line (e.g. `;` or ` */`)
+  const closing = new RegExp("(\\s*" + escapeRegExp(optionCloseComment) + ")\\s*$").exec(
+    text.slice(optionOpenCommentEnd)
+  );
+  if (!closing) {
+    // not a complete option line (yet), so leave it alone
+    return undefined;
+  }
+  const close = closing[1];
+  const bodyEnd = optionOpenCommentEnd + closing.index;
+
+  if (text.slice(optionOpenCommentEnd, bodyEnd).trim() === "") {
+    // there is no option on the line, i.e. user did `*| ;<Enter>`, we clear
+    // this line and put the cursor back at the start of the indent
+    return {
+      range: new Range(cursor.line, 0, cursor.line, text.length),
+      text: indent,
+      cursor: new Position(cursor.line, indent.length),
+    };
+  }
+
+  const lineEnd = new Position(cursor.line, text.length);
+  if (cursor.character >= bodyEnd) {
+    // the cursor is on or after the closing characters, i.e. user did
+    // `*| echo: false;<Enter>`, we add a new `*| ;` line with the cursor
+    // before its closing characters
+    return {
+      range: new Range(lineEnd, lineEnd),
+      text: "\n" + indent + optionOpenComment + close,
+      cursor: new Position(cursor.line + 1, optionOpenCommentEnd),
+    };
+  }
+
+  // the cursor is in the option, i.e. user did `*| echo: <Enter>false;`, we
+  // close this line and carry the rest of the option over to a new line
+  const before = text.slice(0, cursor.character).trimEnd();
+  const after = text.slice(cursor.character).trimStart();
+  return {
+    range: new Range(cursor.line, 0, cursor.line, text.length),
+    text: before + close + "\n" + indent + optionOpenComment + after,
+    cursor: new Position(cursor.line + 1, optionOpenCommentEnd),
+  };
 }
 
 function typeNewline(): Thenable<void> {

@@ -31,6 +31,9 @@ export const kLangCommentChars: Record<string, string | [string, string]> = {
   psql: "--",
   lua: "--",
   cpp: "//",
+  // knitr's engine name
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  Rcpp: "//",
   cc: "//",
   stan: "#",
   octave: "#",
@@ -90,6 +93,22 @@ export function langOptionCommentPattern(lang: string) {
   }
   return new RegExp("^(?:" + comments.map(escapeRegExp).join("|") + ")\\s*\\| ?");
 }
+
+// like `langOptionCommentPattern()`, but detects any option comment pattern
+// across all languages. useful if you need a very quick check to see if you are
+// possibly on an option comment line, before doing some more expensive work.
+export const kAnyCellOptionRegExp = new RegExp(
+  "^(?:" +
+    [
+      ...new Set([
+        ...Object.values(kLangCommentChars).filter((chars) => typeof chars === "string"),
+        ...Object.values(kLangAltOptionCommentChars).flat(),
+      ]),
+    ]
+      .map(escapeRegExp)
+      .join("|") +
+    ")\\s*\\|"
+);
 
 export function escapeRegExp(str: string) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); // $& means the whole matched string

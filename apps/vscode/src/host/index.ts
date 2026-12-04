@@ -7,7 +7,7 @@
 import vscode, { DocumentSelector, Disposable, WebviewPanelOptions, WebviewOptions, window } from "vscode";
 
 
-import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument } from "./executors";
+import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage } from "./executors";
 import { EditorToolbarProvider } from "./toolbar";
 import { positronExtensionHost } from "./positron";
 import { TextDocument } from "vscode";
@@ -83,6 +83,14 @@ export interface ExtensionHost {
   cellSessionKey?(runtimeLanguage: string, document: TextDocument, inline: boolean): Promise<string | undefined>;
 
   /**
+   * The code that runs a `language` cell in its runtime, when cells of
+   * several languages run together through the runtime's executor: e.g. an
+   * `{Rcpp}` cell runs with `{r}` cells as an `Rcpp::sourceCpp()` call.
+   * Without it, each cell runs its own code.
+   */
+  cellCodeForRuntime?(language: string, code: string, document: TextDocument, engine: MarkdownEngine): string;
+
+  /**
    * Explain to the user why a `language` cell in `document` has no executor.
    * Answers whether it explained.
    */
@@ -130,8 +138,11 @@ function defaultExtensionHost(): ExtensionHost {
       const knitr = isKnitrDocument(document, engine);
 
       // jupyter python (as distinct from knitr python) doesn't work in visual mode b/c
-      // jupyter.execSelectionInteractive  wants a text editor to be active
-      return languages.filter(language => knitr || !visualMode || (language !== "python"));
+      // jupyter.execSelectionInteractive  wants a text editor to be active;
+      // knitr-only languages (e.g. Rcpp) run only in knitr documents
+      return languages.filter(language =>
+        knitr || (!isKnitrOnlyLanguage(language) && (!visualMode || language !== "python"))
+      );
     },
     cellExecutorForLanguage,
     // In contrast to the Positron-specific `hooksExtensionHost`, here in the default host we

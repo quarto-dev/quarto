@@ -20,10 +20,22 @@ export interface CellExecutor {
   executeSelection?: () => Promise<void>;
   executeAtPosition?: (uri: Uri, pos: Position) => Promise<Position>;
   executeInlineCells?: (documentUri: Uri, cellRanges: Range[], executionMetadata?: Record<string, unknown>[]) => Promise<void>;
+  // the cell can only run as a whole (e.g. C++ in an Rcpp cell), so running
+  // the current line, statement or selection runs the whole cell instead
+  runsWholeCell?: boolean;
 }
 
 export function executableLanguages() {
   return kCellExecutors.map((executor) => executor.language);
+}
+
+// Cell languages that only knitr runs, through one of its engines (e.g. an
+// `{Rcpp}` cell, compiled by knitr's Rcpp engine). Quarto runs them only when
+// it renders a knitr document, so they run interactively only there too.
+const kKnitrOnlyLanguages: ReadonlySet<string> = new Set(["Rcpp"]);
+
+export function isKnitrOnlyLanguage(language: string) {
+  return kKnitrOnlyLanguages.has(language);
 }
 
 // This function is always used by the `defaultExtensionHost`, and is used
@@ -103,6 +115,19 @@ const reticulateCellExecutor: VSCodeCellExecutor = {
   },
 };
 
+const rcppCellExecutor: VSCodeCellExecutor = {
+  language: "Rcpp",
+  requiredExtension: ["REditorSupport.r", "Ikuyadeu.r"],
+  requiredExtensionName: "R",
+  requiredVersion: "2.4.0",
+  runsWholeCell: true,
+  execute: async (blocks: string[]) => {
+    for (const block of blocks) {
+      await commands.executeCommand("r.runSelection", rcppWithSourceCpp(block));
+    }
+  },
+};
+
 const juliaCellExecutor: VSCodeCellExecutor = {
   language: "julia",
   requiredExtension: ["julialang.language-julia", "ntluong95.positron-julia"],
@@ -163,6 +188,7 @@ const kCellExecutors = [
   pythonCellExecutor,
   stataCellExecutor,
   rCellExecutor,
+  rcppCellExecutor,
   juliaCellExecutor,
   bashCellExecutor,
   shCellExecutor,
@@ -182,6 +208,8 @@ function findExecutor(
     workspace.getConfiguration("quarto").get("cells.useReticulate", true)
   ) {
     return reticulateCellExecutor;
+  } else if (isKnitrOnlyLanguage(language) && !isKnitrDocument(document, engine)) {
+    return undefined;
   } else {
     return kCellExecutors.find((x) => x.language === language);
   }
@@ -252,6 +280,18 @@ export function isKnitrDocument(
 
 export function pythonWithReticulate(code: string) {
   return `reticulate::repl_python(quiet = TRUE, input = r"--(${code})--")`;
+}
+
+// knitr's Rcpp engine compiles a cell with `Rcpp::sourceCpp(code = ...)`, so
+// running the cell interactively does the same in R. The code goes in an R
+// raw string; C++ raw strings use the same `)--"` syntax, so the delimiter
+// gets as many dashes as it takes not to occur in the code.
+export function rcppWithSourceCpp(code: string) {
+  let dashes = "--";
+  while (code.includes(`)${dashes}"`)) {
+    dashes += "-";
+  }
+  return `Rcpp::sourceCpp(code = r"${dashes}(${code})${dashes}")`;
 }
 
 // ensure language extension is loaded (if required)

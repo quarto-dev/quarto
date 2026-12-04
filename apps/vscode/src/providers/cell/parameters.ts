@@ -154,9 +154,10 @@ export async function cellExecutorWithParameters(
   host: ExtensionHost,
   language: string,
   document: TextDocument,
-  engine: MarkdownEngine
+  engine: MarkdownEngine,
+  silent?: boolean
 ): Promise<CellExecutor | undefined> {
-  const executor = await host.cellExecutorForLanguage(language, document, engine);
+  const executor = await host.cellExecutorForLanguage(language, document, engine, silent);
   if (executor === undefined || !isAutoLoadParametersOn(document)) {
     return executor;
   }

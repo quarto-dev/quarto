@@ -33,7 +33,10 @@ suite("Preview link handlers", function () {
 
   test("Rejects reserved, invalid, and duplicate schemes", function () {
     const registry = new PreviewLinkHandlerRegistry();
-    assert.throws(() => registry.register("https", () => undefined), /handles 'https'/);
+    for (const scheme of ["http", "https", "file", "vscode", "vscode-insiders", "positron"]) {
+      assert.throws(() => registry.register(scheme, () => undefined), /are reserved/);
+    }
+    assert.throws(() => registry.register("VSCode", () => undefined), /'vscode' scheme are reserved/);
     assert.throws(() => registry.register("not a scheme", () => undefined), /Invalid URI scheme/);
     registry.register("command", () => undefined);
     assert.throws(() => registry.register("command", () => undefined), /already registered/);

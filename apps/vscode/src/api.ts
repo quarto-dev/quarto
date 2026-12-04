@@ -71,7 +71,8 @@ export interface QuartoExtensionApi {
    * When the integrated preview opens a link with this scheme, Quarto calls
    * the handler instead of opening the link externally. Usually this happens
    * when the user clicks the link. Only one handler can own a scheme. The
-   * `http` and `https` schemes are reserved.
+   * `http`, `https`, `file`, `vscode`, `vscode-insiders`, and `positron`
+   * schemes are reserved.
    *
    * The link comes from document content. Quarto ignores requests from frames
    * that the document embeds, but script in the document itself can open a

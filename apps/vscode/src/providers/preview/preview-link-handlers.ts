@@ -13,8 +13,16 @@ import { Disposable, Uri } from "vscode";
  */
 export type PreviewLinkHandler = (uri: Uri) => unknown;
 
-// The preview keeps its own behavior for these schemes.
-const kReservedSchemes = new Set(["http", "https"]);
+// Web and file links keep their default behavior, and VS Code routes editor
+// schemes to the URI handlers that extensions register with VS Code
+const kReservedSchemes = new Set([
+  "http",
+  "https",
+  "file",
+  "vscode",
+  "vscode-insiders",
+  "positron",
+]);
 
 /**
  * Maps URI schemes to handlers that other extensions register through the
@@ -31,7 +39,7 @@ export class PreviewLinkHandlerRegistry {
       throw new Error(`Invalid URI scheme: '${scheme}'`);
     }
     if (kReservedSchemes.has(key)) {
-      throw new Error(`The Quarto preview handles '${key}' links itself`);
+      throw new Error(`Preview links with the '${key}' scheme are reserved`);
     }
     if (this.handlers_.has(key)) {
       throw new Error(`A preview link handler for '${key}' is already registered`);

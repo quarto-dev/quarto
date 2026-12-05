@@ -307,9 +307,26 @@
           }
         },
         {
+          "begin": "(#)(context)\\b(?!-)",
+          "end": "\n|(?=])|(?<=}|])",
+          "beginCaptures": {
+            "0": {
+              "name": "keyword.other.typst"
+            },
+            "1": {
+              "name": "punctuation.definition.keyword.typst"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
           "comment": "Function name",
           "name": "entity.name.function.typst",
-          "match": "((#)[[:alpha:]_][[:alnum:]_-]*!?)(?=\\[|\\()",
+          "match": "((#)[[:alpha:]_][[:alnum:]_-]*(?:\\.[[:alpha:]_][[:alnum:]_-]*)*!?)(?=\\[|\\()",
           "captures": {
             "2": {
               "name": "punctuation.definition.function.typst"
@@ -318,7 +335,7 @@
         },
         {
           "comment": "Function arguments",
-          "begin": "(?<=#[[:alpha:]_][[:alnum:]_-]*!?)\\(",
+          "begin": "(?<=#[[:alpha:]_][[:alnum:]_-]*(?:\\.[[:alpha:]_][[:alnum:]_-]*)*!?)\\(",
           "end": "\\)",
           "captures": {
             "0": {
@@ -427,7 +444,7 @@
         },
         {
           "name": "keyword.other.typst",
-          "match": "\\b(let|as|in|set|show)\\b"
+          "match": "\\b(let|as|in|set|show|context(?!-))\\b"
         },
         {
           "name": "keyword.control.conditional.typst",

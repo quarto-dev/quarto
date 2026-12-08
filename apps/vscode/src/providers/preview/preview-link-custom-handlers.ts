@@ -1,5 +1,5 @@
 /*
- * preview-link-handlers.ts
+ * preview-link-custom-handlers.ts
  *
  * Copyright (C) 2026 by Posit Software, PBC
  */
@@ -11,7 +11,7 @@ import { Disposable, Uri } from "vscode";
  *
  * The link comes from document content, so treat it as untrusted input.
  */
-export type PreviewLinkHandler = (uri: Uri) => unknown;
+export type PreviewLinkCustomHandler = (uri: Uri) => unknown;
 
 // Web and file links keep their default behavior, and VS Code routes editor
 // schemes to the URI handlers that extensions register with VS Code
@@ -36,10 +36,10 @@ const kUriSchemePattern = /^[a-z][a-z0-9+.-]*$/;
  * link that leaves the preview, and opens the link externally only when no
  * handler owns its scheme.
  */
-export class PreviewLinkHandlerRegistry {
-  private readonly handlers_ = new Map<string, PreviewLinkHandler>();
+export class PreviewLinkCustomHandlerRegistry {
+  private readonly handlers_ = new Map<string, PreviewLinkCustomHandler>();
 
-  register(scheme: string, handler: PreviewLinkHandler): Disposable {
+  register(scheme: string, handler: PreviewLinkCustomHandler): Disposable {
     const key = scheme.toLowerCase();
     if (!kUriSchemePattern.test(key)) {
       throw new Error(`Invalid URI scheme: '${scheme}'`);
@@ -48,7 +48,7 @@ export class PreviewLinkHandlerRegistry {
       throw new Error(`Preview links with the '${key}' scheme are reserved`);
     }
     if (this.handlers_.has(key)) {
-      throw new Error(`A preview link handler for '${key}' is already registered`);
+      throw new Error(`A preview link custom handler for '${key}' is already registered`);
     }
     this.handlers_.set(key, handler);
     return new Disposable(() => {
@@ -75,10 +75,10 @@ export class PreviewLinkHandlerRegistry {
     try {
       await handler(uri);
     } catch (error) {
-      console.error(`Quarto preview link handler for '${uri.scheme}' failed`, error);
+      console.error(`Quarto preview link custom handler for '${uri.scheme}' failed`, error);
     }
     return true;
   }
 }
 
-export const previewLinkHandlers = new PreviewLinkHandlerRegistry();
+export const previewLinkCustomHandlers = new PreviewLinkCustomHandlerRegistry();

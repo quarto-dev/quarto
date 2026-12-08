@@ -1,12 +1,12 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { PreviewLinkHandlerRegistry } from "../providers/preview/preview-link-handlers";
+import { PreviewLinkCustomHandlerRegistry } from "../providers/preview/preview-link-custom-handlers";
 import { QuartoExtensionApi } from "../api";
 import { extension } from "./extension";
 
-suite("Preview link handlers", function () {
+suite("Preview link custom handlers", function () {
   test("Routes a link to the handler for its scheme", async function () {
-    const registry = new PreviewLinkHandlerRegistry();
+    const registry = new PreviewLinkCustomHandlerRegistry();
     const received: vscode.Uri[] = [];
     registry.register("command", uri => received.push(uri));
 
@@ -18,13 +18,13 @@ suite("Preview link handlers", function () {
   });
 
   test("Does not handle links without a registered scheme", async function () {
-    const registry = new PreviewLinkHandlerRegistry();
+    const registry = new PreviewLinkCustomHandlerRegistry();
     registry.register("command", () => undefined);
     assert.strictEqual(await registry.handle(vscode.Uri.parse("mailto:someone@example.com")), false);
   });
 
   test("Matches schemes case-insensitively", async function () {
-    const registry = new PreviewLinkHandlerRegistry();
+    const registry = new PreviewLinkCustomHandlerRegistry();
     let called = false;
     registry.register("Lab", () => { called = true; });
     assert.strictEqual(await registry.handle(vscode.Uri.parse("LAB:topology")), true);
@@ -32,7 +32,7 @@ suite("Preview link handlers", function () {
   });
 
   test("Rejects reserved, invalid, and duplicate schemes", function () {
-    const registry = new PreviewLinkHandlerRegistry();
+    const registry = new PreviewLinkCustomHandlerRegistry();
     for (const scheme of ["http", "https", "file", "vscode", "vscode-insiders", "positron"]) {
       assert.throws(() => registry.register(scheme, () => undefined), /are reserved/);
     }
@@ -43,7 +43,7 @@ suite("Preview link handlers", function () {
   });
 
   test("Disposing removes the handler and frees the scheme", async function () {
-    const registry = new PreviewLinkHandlerRegistry();
+    const registry = new PreviewLinkCustomHandlerRegistry();
     registry.register("command", () => undefined).dispose();
     assert.strictEqual(await registry.handle(vscode.Uri.parse("command:x")), false);
     registry.register("command", () => undefined);
@@ -51,19 +51,19 @@ suite("Preview link handlers", function () {
   });
 
   test("A failing handler still owns the link", async function () {
-    const registry = new PreviewLinkHandlerRegistry();
+    const registry = new PreviewLinkCustomHandlerRegistry();
     registry.register("command", () => { throw new Error("boom"); });
     assert.strictEqual(await registry.handle(vscode.Uri.parse("command:x")), true);
   });
 
-  test("The extension API exposes registerPreviewLinkHandler", async function () {
+  test("The extension API exposes registerPreviewLinkCustomHandler", async function () {
     const ext = extension();
     if (!ext.isActive) {
       await ext.activate();
     }
     const api = ext.exports as QuartoExtensionApi;
-    const disposable = api.registerPreviewLinkHandler("quarto-test-scheme", () => undefined);
-    assert.throws(() => api.registerPreviewLinkHandler("quarto-test-scheme", () => undefined), /already registered/);
+    const disposable = api.registerPreviewLinkCustomHandler("quarto-test-scheme", () => undefined);
+    assert.throws(() => api.registerPreviewLinkCustomHandler("quarto-test-scheme", () => undefined), /already registered/);
     disposable.dispose();
   });
 });

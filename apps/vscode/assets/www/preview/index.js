@@ -104,8 +104,9 @@ window.addEventListener("message", (e) => {
     }
 
     case "openExternal": {
-      // Registered link handlers can run code in other extensions, so accept
-      // this only from the preview document itself, not from frames it embeds
+      // Registered custom link handlers can run code in other extensions, so
+      // accept this only from the preview document itself, not from frames it
+      // embeds
       if (!isFromPreviewDocument(e)) {
         break;
       }

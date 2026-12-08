@@ -14,7 +14,7 @@ import {
 } from "vscode";
 import { QuartoWebview, QuartoWebviewManager } from "../webview";
 import { HostWebviewPanel } from "../../host";
-import { previewLinkHandlers } from "./preview-link-handlers";
+import { previewLinkCustomHandlers } from "./preview-link-custom-handlers";
 
 const kQuarotPreviewZoomLevel = "quartoPreviewZoomLevel";
 
@@ -25,7 +25,7 @@ async function openLink(url: string) {
   } catch {
     return;
   }
-  if (!(await previewLinkHandlers.handle(uri))) {
+  if (!(await previewLinkCustomHandlers.handle(uri))) {
     env.openExternal(uri);
   }
 }

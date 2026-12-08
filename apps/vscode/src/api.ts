@@ -6,7 +6,7 @@
 
 import { Disposable, Uri } from "vscode";
 import { QuartoContext } from "quarto-core";
-import { previewLinkHandlers } from "./providers/preview/preview-link-handlers";
+import { previewLinkCustomHandlers } from "./providers/preview/preview-link-custom-handlers";
 
 /**
  * Public API for the Quarto extension.
@@ -27,7 +27,7 @@ import { previewLinkHandlers } from "./providers/preview/preview-link-handlers";
  *   getQuartoPath(): string | undefined;
  *   getQuartoVersion(): string | undefined;
  *   isQuartoAvailable(): boolean;
- *   registerPreviewLinkHandler(
+ *   registerPreviewLinkCustomHandler(
  *     scheme: string,
  *     handler: (uri: vscode.Uri) => unknown
  *   ): vscode.Disposable;
@@ -84,7 +84,7 @@ export interface QuartoExtensionApi {
    *
    * ```typescript
    * context.subscriptions.push(
-   *   api.registerPreviewLinkHandler("command", async (uri) => {
+   *   api.registerPreviewLinkCustomHandler("command", async (uri) => {
    *     if (!vscode.workspace.isTrusted || !allowed.includes(uri.path)) {
    *       return;
    *     }
@@ -97,7 +97,7 @@ export interface QuartoExtensionApi {
    * @returns A disposable that removes the handler.
    * @throws If the scheme is invalid, reserved, or already has a handler.
    */
-  registerPreviewLinkHandler(
+  registerPreviewLinkCustomHandler(
     scheme: string,
     handler: (uri: Uri) => unknown
   ): Disposable;
@@ -126,8 +126,8 @@ export function createQuartoExtensionApi(quartoContext: QuartoContext): QuartoEx
       return quartoContext.available;
     },
 
-    registerPreviewLinkHandler(scheme, handler): Disposable {
-      return previewLinkHandlers.register(scheme, handler);
+    registerPreviewLinkCustomHandler(scheme, handler): Disposable {
+      return previewLinkCustomHandlers.register(scheme, handler);
     },
   };
 }

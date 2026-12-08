@@ -6,6 +6,8 @@
 - `{Rcpp}` cells in knitr documents can now be run interactively. Like knitr, Quarto compiles a cell with `Rcpp::sourceCpp()` in R, so its exported functions become available to R cells. Only knitr runs `{Rcpp}` cells at render, so in other documents they can't be run interactively either. Run Line and Run Selection run the whole cell, since C++ can't run line by line. In Positron, **Run All**, **Run Above** and **Run Below** run `{Rcpp}` and `{r}` cells together. `//|` cell options such as `eval: false` are now recognized for these cells. In Positron with inline output on, `{Rcpp}` cells run inline in the document's R session in builds with <https://github.com/posit-dev/positron/pull/17563>, and in the R console otherwise (<https://github.com/quarto-dev/quarto/pull/1240>).
 - `{Rcpp}` cells are now highlighted as C++ in both the source and visual editors. In the source editor, R code in a `/*** R` block, which `Rcpp::sourceCpp()` runs after compiling, is highlighted as R (<https://github.com/quarto-dev/quarto/pull/1243>).
 - Added `registerPreviewLinkCustomHandler()` to the public API, so other extensions can handle links with a custom URI scheme, such as `command:`, when they are clicked in the Quarto preview. Links with a scheme that has no handler still open externally (<https://github.com/quarto-dev/quarto/pull/1260>).
+- Fixed Typst highlighting where a string containing `#` inside a `#context` block or a dotted function call such as `#cetz.canvas(...)` made the rest of the code block, or the rest of a `.typ` file, highlight as a string. `#context` and dotted function calls are now highlighted as code (<https://github.com/quarto-dev/quarto/issues/1263>).
+
 
 ## 1.140.0 (Release on 2026-11-30)
 

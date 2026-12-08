@@ -316,6 +316,29 @@ suite("Running cells loads the parameters cell first", function () {
     assert.deepStrictEqual(host.ran, [[kKnitrParametersCode], ["params\n"]]);
   });
 
+  test("in a knitr document, hands params that are R expressions to knitr as written", async function () {
+    const host = fake();
+    const editor = await open(qmd(["engine: knitr", "params:", "  day: !expr Sys.Date()"], ["```{r}", "params", "```"]));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "params"));
+    assert.deepStrictEqual(host.ran, [[knitrParametersCode(["params:", "  day: !expr Sys.Date()"])], ["params\n"]]);
+  });
+
+  test("Run All Cells in a knitr document with an !expr param defines params first, once", async function () {
+    const host = fake();
+    const editor = await open(qmd(
+      ["title: Report", "engine: knitr", "params:", "  alpha: 0.1", "  run_date: !expr Sys.Date()", "format: html"],
+      kUseR,
+      ["```{r}", "print(params$run_date)", "```"]
+    ));
+    await run(host, editor, "quarto.runAllCells", 0);
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$run_date)"));
+    assert.deepStrictEqual(host.ran, [
+      [knitrParametersCode(["params:", "  alpha: 0.1", "  run_date: !expr Sys.Date()"])],
+      ["print(params$alpha)\n", "print(params$run_date)\n"],
+      ["print(params$run_date)\n"]
+    ]);
+  });
+
   test("in a knitr document, does not define params before a cell in another language", async function () {
     const host = fake();
     const editor = await open(qmd(kKnitrFrontMatter, kUse));
@@ -336,6 +359,13 @@ suite("Running cells loads the parameters cell first", function () {
   test("does not read front matter params in a Jupyter document", async function () {
     const host = fake();
     const editor = await open(qmd(["jupyter: ir", "params:", "  alpha: 0.1"], kUseR));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+    assert.deepStrictEqual(host.ran, [["print(params$alpha)\n"]]);
+  });
+
+  test("does not read an !expr front matter param in a Jupyter document", async function () {
+    const host = fake();
+    const editor = await open(qmd(["engine: jupyter", "params:", "  run_date: !expr Sys.Date()"], kUseR));
     await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
     assert.deepStrictEqual(host.ran, [["print(params$alpha)\n"]]);
   });

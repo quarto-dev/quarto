@@ -7,7 +7,7 @@
 
 import type { MarkdownIt, StateBlock, Token } from "markdown-it";
 import * as yaml from "js-yaml";
-import { loadYaml } from "../yaml";
+import { exprTag, loadYaml } from "../yaml";
 import { decorator } from "./utils/html";
 
 // Typescript version of https://github.com/parksb/markdown-it-front-matter
@@ -259,11 +259,14 @@ type DocMetaValue = {
   padded?: boolean
 };
 
+// front matter with an `!expr` tag is still front matter
+const kFrontMatterSchema = yaml.FAILSAFE_SCHEMA.withTags(exprTag);
+
 // TODO: Use core function instead
 function parseFrontMatterStr(str: string) {
   str = str.replace(/---\s*$/, "");
   try {
-    return loadYaml(str, { schema: yaml.FAILSAFE_SCHEMA });
+    return loadYaml(str, { schema: kFrontMatterSchema });
   } catch {
     return undefined;
   }

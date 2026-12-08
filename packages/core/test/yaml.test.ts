@@ -32,6 +32,14 @@ test("loadYaml does not resolve merge keys, matching Quarto CLI", () => {
   assert.deepEqual(parsed.d, { "<<": { x: 1 }, y: 2 });
 });
 
+test("loadYaml reads !expr as a tagged value, matching Quarto CLI", () => {
+  assert.deepEqual(loadYaml("params:\n  day: !expr Sys.Date()\n  alpha: 0.1\n"), {
+    params: { day: { value: "Sys.Date()", tag: "!expr" }, alpha: 0.1 },
+  });
+  // other tags are unknown, as they are to Quarto CLI
+  assert.throws(() => loadYaml("day: !r Sys.Date()\n"));
+});
+
 test("partitionCellOptions parses #| options", () => {
   const result = partitionCellOptions("python", [
     "#| label: fig-x\n",
@@ -61,8 +69,11 @@ test("partitionCellOptions with no option lines", () => {
 
 test("partitionCellOptions throws on invalid YAML", () => {
   assert.throws(() => partitionCellOptions("python", ["#| label: [x\n", "1\n"]));
-  // !expr is valid Quarto but not known to js-yaml; this is unchanged from js-yaml 4
-  assert.throws(() => partitionCellOptions("r", ['#| fig-cap: !expr paste("a")\n', "1\n"]));
+});
+
+test("partitionCellOptions parses !expr options", () => {
+  const result = partitionCellOptions("r", ['#| fig-cap: !expr paste("a")\n', "1\n"]);
+  assert.deepEqual(result.yaml, { "fig-cap": { value: 'paste("a")', tag: "!expr" } });
 });
 
 test("asYamlText dumps metadata as block YAML", () => {

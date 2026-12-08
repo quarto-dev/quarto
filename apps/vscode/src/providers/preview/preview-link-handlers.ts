@@ -24,6 +24,12 @@ const kReservedSchemes = new Set([
   "positron",
 ]);
 
+// URI scheme syntax from RFC 3986, section 3.1: a letter, then any letters,
+// digits, "+", "-", or ".". Only lowercase, because `register()` lowercases
+// the scheme before it checks it.
+// https://www.rfc-editor.org/rfc/rfc3986#section-3.1
+const kUriSchemePattern = /^[a-z][a-z0-9+.-]*$/;
+
 /**
  * Maps URI schemes to handlers that other extensions register through the
  * public API. The preview asks the registry first when the user clicks a
@@ -35,7 +41,7 @@ export class PreviewLinkHandlerRegistry {
 
   register(scheme: string, handler: PreviewLinkHandler): Disposable {
     const key = scheme.toLowerCase();
-    if (!/^[a-z][a-z0-9+.-]*$/.test(key)) {
+    if (!kUriSchemePattern.test(key)) {
       throw new Error(`Invalid URI scheme: '${scheme}'`);
     }
     if (kReservedSchemes.has(key)) {

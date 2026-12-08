@@ -59,9 +59,13 @@ export class PreviewLinkHandlerRegistry {
   }
 
   /**
-   * Returns true if a registered handler owns the link's scheme. A handler
-   * that throws still owns the link, so the preview does not open it
-   * externally as a fallback.
+   * Calls the registered handler for the link's scheme, if there is one.
+   * Handlers can have side effects, such as running a command.
+   *
+   * Returns true when a handler owns the scheme, and false when no handler
+   * owns it, so the caller can open the link externally. A handler that
+   * throws still owns the link. The error is logged and the preview does
+   * not open the link externally as a fallback.
    */
   async handle(uri: Uri): Promise<boolean> {
     const handler = this.handlers_.get(uri.scheme.toLowerCase());

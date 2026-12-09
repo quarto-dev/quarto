@@ -18,7 +18,7 @@ import {
 } from "quarto-core";
 
 import { CellExecutor, ExtensionHost } from "../../host";
-import { isKnitrDocument } from "../../host/executors";
+import { isKnitrDocument, rRawString } from "../../host/executors";
 import { isInlineOutputEnabled } from "../../host/positron";
 import { documentFrontMatterYaml } from "../../markdown/document";
 import { MarkdownEngine } from "../../markdown/engine";
@@ -91,22 +91,64 @@ export function frontMatterParametersLines(frontMatterYaml: string): string[] | 
  * reads the values out of the front matter (see `frontMatterParametersLines`),
  * evaluating any that are R expressions. Unlike at render, `params` is not
  * locked, so that it can be loaded again once the front matter is edited.
- * In a session without knitr, the code says to install it and leaves `params`
- * as it is.
+ * In a session without knitr, the code fails with an error that says to
+ * install it, and leaves `params` as it is.
+ *
+ * The YAML goes in an R raw string, as it is written in the document: where
+ * the host cannot run the code silently (see `runKnitrParametersCode`), the user
+ * sees it in the console.
  *
  * For example, for `["params:", "  alpha: 0.1"]`:
  *
  * ```r
- * if (requireNamespace("knitr", quietly = TRUE)) params <- lapply(knitr::knit_params(c("---", "params:", "  alpha: 0.1", "---")), function(param) param$value) else message("Install the knitr package to load this document's params.")
+ * if (requireNamespace("knitr", quietly = TRUE)) params <- lapply(knitr::knit_params(r"--(---
+ * params:
+ *   alpha: 0.1
+ * ---)--"), function(param) param$value) else stop("Install the knitr package to load this document's params.", call. = FALSE)
  * ```
  */
 export function knitrParametersCode(parametersLines: string[]): string {
-  // JSON string escapes are ones that R reads too
-  const lines = ["---", ...parametersLines, "---"].map((line) => JSON.stringify(line)).join(", ");
-  const loadParams = `params <- lapply(knitr::knit_params(c(${lines})), function(param) param$value)`;
-  const explainNoKnitr = `message("Install the knitr package to load this document's params.")`;
-  // on one line, which the console reads as a single statement
+  const yaml = rRawString(["---", ...parametersLines, "---"].join("\n"));
+  const loadParams = `params <- lapply(knitr::knit_params(${yaml}), function(param) param$value)`;
+  const explainNoKnitr = `stop("Install the knitr package to load this document's params.", call. = FALSE)`;
+  // a single statement: the lines break only within the raw string, and
+  // `else` follows on the line that ends the `if` branch
   return `if (requireNamespace("knitr", quietly = TRUE)) ${loadParams} else ${explainNoKnitr}\n`;
+}
+
+/**
+ * Runs `code`, which defines `params` (see `knitrParametersCode`), with
+ *`executor`. It runs silently in Positron; Errors are shown in a notification.
+ *
+ */
+async function runKnitrParametersCode(
+  executor: CellExecutor,
+  code: string,
+  document: TextDocument,
+  onFailed: () => void
+): Promise<void> {
+  const editorUri = document.isUntitled ? undefined : document.uri;
+  if (executor.executeSilently === undefined) {
+    return executor.execute([code], editorUri, undefined, { onFailed });
+  }
+
+  const { error, stderr } = await executor.executeSilently(code, editorUri);
+  // the error's message can be among what was written to standard error
+  const errorMessage = error?.message.trim() ?? "";
+  const details = [stderr.trim(), stderr.includes(errorMessage) ? "" : errorMessage]
+    .filter((text) => text.length > 0)
+    .join("\n");
+  if (error !== undefined) {
+    onFailed();
+    // not awaited: it resolves when the notification is dismissed
+    void window.showWarningMessage(
+      details.length > 0
+        ? `Could not load this document's params: ${details}`
+        : "Could not load this document's params."
+    );
+  } else if (details.length > 0) {
+    void window.showWarningMessage(`Loading this document's params: ${details}`);
+  }
 }
 
 /**
@@ -253,9 +295,9 @@ function loadedParametersTracker(
 }
 
 /**
- * Defines `params` in the console with `executor`, the one for R cells of
- * the knitr `document`, unless what the front matter declares is loaded
- * already. Answers whether the front matter declares any.
+ * Defines `params` with `executor`, the one for R cells of the knitr
+ * `document` (see `runKnitrParametersCode`), unless what the front matter
+ * declares is loaded already. Answers whether the front matter declares any.
  */
 function knitrParametersLoader(
   executor: CellExecutor,
@@ -273,8 +315,7 @@ function knitrParametersLoader(
     }
     const code = knitrParametersCode(lines);
     if (!(await tracker.isLoaded(code, false))) {
-      await tracker.load(code, (onFailed) =>
-        executor.execute([code], document.isUntitled ? undefined : document.uri, undefined, { onFailed }));
+      await tracker.load(code, (onFailed) => runKnitrParametersCode(executor, code, document, onFailed));
     }
     return true;
   };

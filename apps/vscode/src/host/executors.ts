@@ -26,6 +26,14 @@ export interface CellExecuteOptions {
   onFailed?: (error: Error) => void;
 }
 
+export interface SilentExecutionResult {
+  // set when the code was run and failed (it raised an error, was
+  // interrupted, or its session exited)
+  error?: Error;
+  // what the code wrote to standard error, e.g. R messages and warnings
+  stderr: string;
+}
+
 export interface CellExecutor {
   execute: (
     blocks: string[],
@@ -36,6 +44,12 @@ export interface CellExecutor {
   executeSelection?: () => Promise<void>;
   executeAtPosition?: (uri: Uri, pos: Position) => Promise<Position>;
   executeInlineCells?: (documentUri: Uri, cellRanges: Range[], executionMetadata?: Record<string, unknown>[]) => Promise<void>;
+  // runs code that is not in the document (e.g. what defines a knitr
+  // document's `params`) without showing the code or its output in the
+  // console, or adding it to the history, by hosts that can: Positron can,
+  // VS Code cannot. As the user sees nothing of it, the result says how it
+  // went. Rejects when the code could not be run at all.
+  executeSilently?: (code: string, editorUri?: Uri) => Promise<SilentExecutionResult>;
   // the cell can only run as a whole (e.g. C++ in an Rcpp cell), so running
   // the current line, statement or selection runs the whole cell instead
   runsWholeCell?: boolean;
@@ -298,16 +312,22 @@ export function pythonWithReticulate(code: string) {
   return `reticulate::repl_python(quiet = TRUE, input = r"--(${code})--")`;
 }
 
-// knitr's Rcpp engine compiles a cell with `Rcpp::sourceCpp(code = ...)`, so
-// running the cell interactively does the same in R. The code goes in an R
-// raw string; C++ raw strings use the same `)--"` syntax, so the delimiter
-// gets as many dashes as it takes not to occur in the code.
-export function rcppWithSourceCpp(code: string) {
+// An R raw string that holds `text` as it is, e.g. `r"--(text)--"`. The
+// delimiter gets as many dashes as it takes not to occur in the text.
+export function rRawString(text: string) {
   let dashes = "--";
-  while (code.includes(`)${dashes}"`)) {
+  while (text.includes(`)${dashes}"`)) {
     dashes += "-";
   }
-  return `Rcpp::sourceCpp(code = r"${dashes}(${code})${dashes}")`;
+  return `r"${dashes}(${text})${dashes}"`;
+}
+
+// knitr's Rcpp engine compiles a cell with `Rcpp::sourceCpp(code = ...)`, so
+// running the cell interactively does the same in R. The code goes in an R
+// raw string; C++ raw strings use the same `)--"` syntax, which the raw
+// string's delimiter avoids.
+export function rcppWithSourceCpp(code: string) {
+  return `Rcpp::sourceCpp(code = ${rRawString(code)})`;
 }
 
 // ensure language extension is loaded (if required)

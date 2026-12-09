@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import * as positron from 'positron';
 
 import { ExtensionHost, HostWebviewPanel, HostStatementRangeProvider, HostHelpTopicProvider } from '.';
-import { CellExecuteOptions, CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
+import { CellExecuteOptions, CellExecutor, SilentExecutionResult, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
 import { ExecuteQueue } from './execute-queue';
 import { MarkdownEngine } from '../markdown/engine';
 import { virtualDoc, adjustedPosition, unadjustedRange, withVirtualDocUri, VirtualDocStyle, unadjustedLine } from "../vdoc/vdoc";
@@ -509,6 +509,44 @@ function positronRuntimeExecutor(
       };
 
       await ExecuteQueue.instance.add(executionLanguage, callback);
+    },
+    executeSilently: async (code: string, editorUri?: vscode.Uri): Promise<SilentExecutionResult> => {
+      const runtime = tryAcquirePositronApi()?.runtime;
+      if (runtime === undefined) {
+        throw new Error("The Positron runtime API is not available.");
+      }
+
+      const result: SilentExecutionResult = { stderr: "" };
+      // in the same queue as cell code, so that it runs before the cells
+      // that are run after it
+      await ExecuteQueue.instance.add(runtimeLanguage, async () => {
+        try {
+          await runtime.executeCode(
+            runtimeLanguage,
+            code,
+            false,      // Whether to focus the console
+            true,       // Whether to allow incomplete code to run
+            // Neither the code nor its output is shown, or stored in history.
+            "silent" as positron.RuntimeCodeExecutionMode,
+            undefined,  // The error behavior
+            {
+              onError: (message) => { result.stderr += message; },
+              onFailed: (error) => { result.error = error; }
+            },
+            undefined,  // The specific session ID in which to execute
+            editorUri   // The document URI
+          );
+        } catch (err) {
+          // as in `execute`: a rejection without `onFailed` having fired
+          // means the code could not be submitted to the runtime
+          if (result.error === undefined) {
+            const message = err instanceof Error ? err.message : JSON.stringify(err);
+            outputChannel?.error(`Failed to execute ${runtimeLanguage} code silently: ${message}`);
+            throw err;
+          }
+        }
+      });
+      return result;
     },
     executeSelection: async (): Promise<void> => {
       await vscode.commands.executeCommand('workbench.action.positronConsole.executeCode', { languageId: runtimeLanguage });

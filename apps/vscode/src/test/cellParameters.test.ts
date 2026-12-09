@@ -4,7 +4,7 @@ import * as assert from "assert";
 import { isExecutableLanguageBlock } from "quarto-core";
 
 import { ExtensionHost } from "../host";
-import { CellExecutor } from "../host/executors";
+import { CellExecutor, SilentExecutionResult } from "../host/executors";
 import { MarkdownEngine } from "../markdown/engine";
 import { cellCommands } from "../providers/cell/commands";
 import {
@@ -75,13 +75,18 @@ suite("Reading the params in a knitr document's front matter", function () {
     assert.strictEqual(frontMatterParametersLines("format:\n  params: 1"), undefined);
   });
 
-  test("hands the lines to knitr as R strings, when knitr is installed", function () {
+  test("hands the YAML to knitr as written, in an R raw string, when knitr is installed", function () {
     assert.strictEqual(
-      knitrParametersCode(["params:", "  path: \"C:\\data\""]),
+      knitrParametersCode(["params:", "  path: \"C:\\\\data\""]),
       "if (requireNamespace(\"knitr\", quietly = TRUE)) " +
-      "params <- lapply(knitr::knit_params(c(\"---\", \"params:\", \"  path: \\\"C:\\\\data\\\"\", \"---\")), function(param) param$value)" +
-      " else message(\"Install the knitr package to load this document's params.\")\n"
+      "params <- lapply(knitr::knit_params(r\"--(---\nparams:\n  path: \"C:\\\\data\"\n---)--\"), function(param) param$value)" +
+      " else stop(\"Install the knitr package to load this document's params.\", call. = FALSE)\n"
     );
+  });
+
+  test("picks a raw string delimiter that the YAML does not hold", function () {
+    const code = knitrParametersCode(["params:", "  text: ')--\"'"]);
+    assert.ok(code.includes("r\"---(---\nparams:\n  text: ')--\"'\n---)---\""), code);
   });
 });
 
@@ -106,13 +111,19 @@ suite("Running cells loads the parameters cell first", function () {
      * without running the code, or runs code that `fails`.
      */
     next: { execute?: "rejects" | "fails"; };
+    /** The code run silently, when the host can (see `fake`). */
+    ranSilently: string[];
+    /** How the next silent run goes, once. */
+    nextSilent: { result?: SilentExecutionResult; };
   }
 
-  function fake(inline = false): Fake {
+  function fake(inline = false, silent = false): Fake {
     const ran: string[][] = [];
     const inlineRan: number[][] = [];
     const session: Fake["session"] = {};
     const next: Fake["next"] = {};
+    const ranSilently: string[] = [];
+    const nextSilent: Fake["nextSilent"] = {};
     const executor: CellExecutor = {
       execute: async (blocks, _editorUri, _executionMetadata, options) => {
         const outcome = next.execute;
@@ -130,6 +141,15 @@ suite("Running cells loads the parameters cell first", function () {
         executeInlineCells: async (_uri: vscode.Uri, ranges: vscode.Range[]) => {
           inlineRan.push(ranges.map((range) => range.start.line));
         }
+      } : {}),
+      ...(silent ? {
+        executeSilently: async (code: string) => {
+          const result = nextSilent.result ?? { stderr: "" };
+          nextSilent.result = undefined;
+          ranSilently.push(code);
+          session.key = session.starts ?? session.key;
+          return result;
+        }
       } : {})
     };
     const host = {
@@ -137,7 +157,7 @@ suite("Running cells loads the parameters cell first", function () {
       cellExecutorForLanguage: async () => executor,
       cellSessionKey: async () => session.key,
     } as unknown as ExtensionHost;
-    return { host, ran, inline: inlineRan, session, next };
+    return { host, ran, inline: inlineRan, session, next, ranSilently, nextSilent };
   }
 
   async function open(content: string): Promise<vscode.TextEditor> {
@@ -438,6 +458,64 @@ suite("Running cells loads the parameters cell first", function () {
     await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
     await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "z <- 3"));
     assert.deepStrictEqual(host.ran, [[kKnitrParametersCode], ["print(params$alpha)\n"], ["z <- 3\n"]]);
+  });
+
+  /** Records the warnings shown while `body` runs. */
+  async function warningsDuring(body: () => Promise<void>): Promise<string[]> {
+    const warnings: string[] = [];
+    const original = vscode.window.showWarningMessage;
+    (vscode.window as { showWarningMessage: unknown; }).showWarningMessage = async (message: string) => {
+      warnings.push(message);
+      return undefined;
+    };
+    try {
+      await body();
+    } finally {
+      (vscode.window as { showWarningMessage: unknown; }).showWarningMessage = original;
+    }
+    return warnings;
+  }
+
+  test("in a knitr document, defines params silently where the host can, once", async function () {
+    const host = fake(false, true);
+    const editor = await open(qmd(kKnitrFrontMatter, kUseR, ["```{r}", "z <- 3", "```"]));
+    const warnings = await warningsDuring(async () => {
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "z <- 3"));
+    });
+    assert.deepStrictEqual(host.ranSilently, [kKnitrParametersCode]);
+    assert.deepStrictEqual(host.ran, [["print(params$alpha)\n"], ["z <- 3\n"]]);
+    assert.deepStrictEqual(warnings, []);
+  });
+
+  test("in a knitr document, says why defining params silently failed, and tries again on the next run", async function () {
+    const host = fake(false, true);
+    const editor = await open(qmd(kKnitrFrontMatter, kUseR));
+    host.nextSilent.result = {
+      error: new Error("Install the knitr package to load this document's params."),
+      stderr: ""
+    };
+    const warnings = await warningsDuring(async () => {
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+    });
+    assert.deepStrictEqual(host.ranSilently, [kKnitrParametersCode, kKnitrParametersCode]);
+    assert.deepStrictEqual(warnings, [
+      "Could not load this document's params: Install the knitr package to load this document's params."
+    ]);
+  });
+
+  test("in a knitr document, shows what defining params silently wrote to standard error, and counts them as loaded", async function () {
+    const host = fake(false, true);
+    const editor = await open(qmd(kKnitrFrontMatter, kUseR));
+    host.nextSilent.result = { stderr: "Warning message:\nNAs introduced by coercion\n" };
+    const warnings = await warningsDuring(async () => {
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+      await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+    });
+    assert.deepStrictEqual(host.ranSilently, [kKnitrParametersCode]);
+    assert.deepStrictEqual(warnings, ["Loading this document's params: Warning message:\nNAs introduced by coercion"]);
   });
 
   test("in a knitr document, defines params again once they are edited", async function () {

@@ -796,13 +796,13 @@ class LoadParametersCommand implements Command {
     if (!document || !isQuartoDoc(document)) {
       return;
     }
-    switch (await loadParameters(this.host_, document, this.engine_)) {
-      case "none":
-        window.showInformationMessage("This document has no parameters to load.");
-        break;
-      case "inline":
-        window.showInformationMessage("The `params` of a Knitr engine document can't be loaded on request while inline output is on.");
-        break;
+    const result = await loadParameters(this.host_, document, this.engine_);
+    if (result === "none") {
+      window.showInformationMessage("This document has no parameters to load.");
+    } else if (result === "inline") {
+      window.showInformationMessage("The `params` of a Knitr engine document can't be loaded on request while inline output is on.");
+    } else if (typeof result === "object" && !(await this.host_.explainNoExecutor?.(result.noExecutor, document))) {
+      window.showWarningMessage(`This document's parameters can't be loaded: execution of ${result.noExecutor} cells is not supported`);
     }
   }
 }
@@ -940,7 +940,6 @@ async function activateIfRequired(editor: QuartoVisualEditor) {
   }
 }
 
-/** Convert a plain LSP-style range to a VS Code Range instance. */
 /**
  * The range in the document of a block of the visual editor, which knows its
  * blocks by their code rather than by where they are in the document: that of
@@ -966,6 +965,7 @@ function visualBlockRange(
   return cell && toVscodeRange(cell.range);
 }
 
+/** Convert a plain LSP-style range to a VS Code Range instance. */
 function toVscodeRange(range: LSRange): Range {
   return new Range(
     new Position(range.start.line, range.start.character),

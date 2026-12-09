@@ -131,8 +131,9 @@ export function knitrParametersCode(parametersLines: string[]): string {
 
 /**
  * Runs `code`, which defines `params` (see `knitrParametersCode`), with
- *`executor`. It runs silently in Positron; Errors are shown in a notification.
- *
+ * `executor`. Where the executor can run code silently (in Positron), it does,
+ * and shows errors and what was written to standard error in a notification.
+ * Elsewhere (in VS Code), the code and its errors show in the console.
  */
 async function runKnitrParametersCode(
   executor: CellExecutor,
@@ -571,33 +572,39 @@ function withJupyterParametersCell(
  * VS Code). Works with the `quarto.cells.autoLoadParameters` setting off too.
  *
  * Answers `"loaded"` when the parameters were run, `"none"` when the document
- * has none that can be run, and `"inline"` for a knitr document whose cells
- * run with inline output: the code that defines `params` is not in the
- * document, and so cannot run inline.
+ * has none that can be run, `{ noExecutor }` when it has some but nothing can
+ * run `noExecutor` cells (e.g. an extension is missing), and `"inline"` for a
+ * knitr document whose cells run with inline output: the code that defines
+ * `params` is not in the document, and so cannot run inline.
  */
 export async function loadParameters(
   host: ExtensionHost,
   document: TextDocument,
   engine: MarkdownEngine
-): Promise<"loaded" | "none" | "inline"> {
+): Promise<"loaded" | "none" | "inline" | { noExecutor: string; }> {
   if (isKnitrDocument(document, engine)) {
-    const executor = await host.cellExecutorForLanguage("r", document, engine);
-    if (executor === undefined) {
+    if (documentParametersLines(engine, document) === undefined) {
       return "none";
     }
+    const executor = await host.cellExecutorForLanguage("r", document, engine);
+    if (executor === undefined) {
+      return { noExecutor: "r" };
+    }
     if (isInlineOutputEnabled() && !document.isUntitled && executor.executeInlineCells) {
-      return documentParametersLines(engine, document) ? "inline" : "none";
+      return "inline";
     }
     forgetLoadedParameters(document.uri);
     return (await knitrParametersLoader(executor, host, document, engine)()) ? "loaded" : "none";
   }
 
   const parameters = jupyterParametersCellCode(engine.parse(document));
-  // the wrapped executor, so that running the parameters cell counts
-  const executor = parameters &&
-    await cellExecutorWithParameters(host, parameters.language, document, engine);
-  if (parameters === undefined || executor === undefined) {
+  if (parameters === undefined) {
     return "none";
+  }
+  // the wrapped executor, so that running the parameters cell counts
+  const executor = await cellExecutorWithParameters(host, parameters.language, document, engine);
+  if (executor === undefined) {
+    return { noExecutor: parameters.language };
   }
   forgetLoadedParameters(document.uri);
   await executeInteractive(executor, [parameters.code], document, [parameters.range], [parameters.metadata]);

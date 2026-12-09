@@ -290,8 +290,9 @@ export async function hostExplainUnrunnableCell(
   }
 }
 
-// how many times each session has restarted or exited, by session id
-const sessionGenerations = new Map<string, number>();
+// for each session seen by `sessionKey`, by session id: how many times it
+// has restarted or exited, and the listener that counts them
+const watchedSessions = new Map<string, { generation: number; listener?: vscode.Disposable; }>();
 
 /**
  * Identifies `session`, and changes when it restarts: its id and the number
@@ -300,17 +301,43 @@ const sessionGenerations = new Map<string, number>();
  */
 function sessionKey(session: positron.BaseLanguageRuntimeSession): string {
   const sessionId = session.metadata.sessionId;
-  if (!sessionGenerations.has(sessionId)) {
-    sessionGenerations.set(sessionId, 0);
-    // not disposed: it lives as long as the session does
-    session.onDidChangeRuntimeState?.((state) => {
+  let watched = watchedSessions.get(sessionId);
+  if (watched === undefined) {
+    const entry: { generation: number; listener?: vscode.Disposable; } = { generation: 0 };
+    entry.listener = session.onDidChangeRuntimeState?.((state) => {
       // compared as strings: the `positron` module is types only
       if (["restarting", "exited"].includes(String(state))) {
-        sessionGenerations.set(sessionId, (sessionGenerations.get(sessionId) ?? 0) + 1);
+        entry.generation++;
       }
     });
+    watchedSessions.set(sessionId, entry);
+    watched = entry;
+    void forgetDeletedSessions(sessionId);
   }
-  return `${sessionId}#${sessionGenerations.get(sessionId)}`;
+  return `${sessionId}#${watched.generation}`;
+}
+
+/**
+ * Stops watching the sessions that are no longer active (other than
+ * `keep`). A session leaves the active sessions only when it is deleted, not
+ * when it exits, and its id is not used again.
+ */
+async function forgetDeletedSessions(keep: string) {
+  const runtime = tryAcquirePositronApi()?.runtime;
+  if (runtime === undefined) {
+    return;
+  }
+  try {
+    const active = new Set((await runtime.getActiveSessions()).map((session) => session.metadata.sessionId));
+    for (const [sessionId, watched] of watchedSessions) {
+      if (sessionId !== keep && !active.has(sessionId)) {
+        watched.listener?.dispose();
+        watchedSessions.delete(sessionId);
+      }
+    }
+  } catch {
+    // keep watching them: the next new session tries again
+  }
 }
 
 /**

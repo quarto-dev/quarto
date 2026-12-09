@@ -542,6 +542,16 @@ suite("Running cells loads the parameters cell first", function () {
     assert.deepStrictEqual(host.ran, [[kParametersCode]]);
   });
 
+  test("Load Parameters says which cells can't run when nothing runs them, not that there are no parameters", async function () {
+    const host = { ...fake().host, cellExecutorForLanguage: async () => undefined } as ExtensionHost;
+    const jupyter = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    assert.deepStrictEqual(await loadParameters(host, jupyter.document, engine), { noExecutor: "python" });
+    const knitr = await open(qmd(["engine: knitr", "params:", "  alpha: 0.1"], ["```{r}", "params", "```"]));
+    assert.deepStrictEqual(await loadParameters(host, knitr.document, engine), { noExecutor: "r" });
+    const none = await open(qmd(["engine: knitr"], ["```{r}", "params", "```"]));
+    assert.strictEqual(await loadParameters(host, none.document, engine), "none");
+  });
+
   test("in a knitr document, Load Parameters defines params again", async function () {
     const host = fake();
     const editor = await open(qmd(

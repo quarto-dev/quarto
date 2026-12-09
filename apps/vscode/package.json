@@ -1584,7 +1584,7 @@
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "build": "*",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "eslint-config-custom-server": "*",
     "mocha": "^11.8.0",
     "ovsx": "^1.4.0",

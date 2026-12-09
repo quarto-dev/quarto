@@ -33,7 +33,7 @@
     "@types/node": "^22.20.7",
     "@types/picomatch": "^4.0.3",
     "build": "*",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "eslint-config-custom-server": "*",
     "tsconfig": "*",
     "tsx": "^4.23.15",

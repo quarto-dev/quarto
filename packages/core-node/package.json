@@ -8,7 +8,7 @@
   "dependencies": {
     "core": "*",
     "tsconfig": "*",
-    "vscode-languageclient": "^11.0.1"
+    "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
     "eslint": "^10.15.0",

@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import * as positron from 'positron';
 
 import { ExtensionHost, HostWebviewPanel, HostStatementRangeProvider, HostHelpTopicProvider } from '.';
-import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
+import { CellExecuteOptions, CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
 import { ExecuteQueue } from './execute-queue';
 import { MarkdownEngine } from '../markdown/engine';
 import { virtualDoc, adjustedPosition, unadjustedRange, withVirtualDocUri, VirtualDocStyle, unadjustedLine } from "../vdoc/vdoc";
@@ -78,18 +78,18 @@ function isConfigurationSet<T>(
  * `ggsql` from the ggsql extension.
  */
 export function contributedRuntimeLanguages(
-  extensions: readonly { packageJSON: unknown }[]
+  extensions: readonly { packageJSON: unknown; }[]
 ): Set<string> {
   const languages = new Set<string>();
   for (const extension of extensions) {
     const packageJSON = extension.packageJSON as
-      { contributes?: { languageRuntimes?: unknown } } | undefined;
+      { contributes?: { languageRuntimes?: unknown; }; } | undefined;
     const contributions = packageJSON?.contributes?.languageRuntimes;
     if (!Array.isArray(contributions)) {
       continue;
     }
     for (const contribution of contributions) {
-      const languageId = (contribution as { languageId?: unknown } | undefined)?.languageId;
+      const languageId = (contribution as { languageId?: unknown; } | undefined)?.languageId;
       if (typeof languageId === "string" && languageId.length > 0) {
         languages.add(languageId);
       }
@@ -406,7 +406,7 @@ function positronRuntimeExecutor(
   outputChannel?: vscode.LogOutputChannel
 ): CellExecutor {
   return {
-    execute: async (blocks: string[], editorUri?: vscode.Uri, executionMetadata?: Record<string, unknown>[]): Promise<void> => {
+    execute: async (blocks: string[], editorUri?: vscode.Uri, executionMetadata?: Record<string, unknown>[], options?: CellExecuteOptions): Promise<void> => {
       const runtime = tryAcquirePositronApi()?.runtime;
 
       if (runtime === undefined) {
@@ -451,7 +451,12 @@ function positronRuntimeExecutor(
               true,       // Whether to allow incomplete code to run
               undefined,  // The execution mode
               undefined,  // The error behavior
-              { onFailed: () => { runtimeFailure = true; } }, // An execution observer
+              { // An execution observer
+                onFailed: (error) => {
+                  runtimeFailure = true;
+                  options?.onFailed?.(error);
+                }
+              },
               undefined,  // The specific session ID in which to execute
               editorUri,  // The document URI
               metadata

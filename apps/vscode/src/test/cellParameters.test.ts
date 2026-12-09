@@ -100,16 +100,30 @@ suite("Running cells loads the parameters cell first", function () {
     inline: number[][];
     /** `key` identifies the session; running code starts the `starts` one. */
     session: { key?: string; starts?: string; };
+    /**
+     * How the next call to the executor goes wrong, once: it `rejects`
+     * without running the code, or runs code that `fails`.
+     */
+    next: { execute?: "rejects" | "fails"; };
   }
 
   function fake(inline = false): Fake {
     const ran: string[][] = [];
     const inlineRan: number[][] = [];
     const session: Fake["session"] = {};
+    const next: Fake["next"] = {};
     const executor: CellExecutor = {
-      execute: async (blocks: string[]) => {
+      execute: async (blocks, _editorUri, _executionMetadata, options) => {
+        const outcome = next.execute;
+        next.execute = undefined;
+        if (outcome === "rejects") {
+          throw new Error("could not run the code");
+        }
         ran.push(blocks);
         session.key = session.starts ?? session.key;
+        if (outcome === "fails") {
+          options?.onFailed?.(new Error("the code failed"));
+        }
       },
       ...(inline ? {
         executeInlineCells: async (_uri: vscode.Uri, ranges: vscode.Range[]) => {
@@ -122,7 +136,7 @@ suite("Running cells loads the parameters cell first", function () {
       cellExecutorForLanguage: async () => executor,
       cellSessionKey: async () => session.key,
     } as unknown as ExtensionHost;
-    return { host, ran, inline: inlineRan, session };
+    return { host, ran, inline: inlineRan, session, next };
   }
 
   async function open(content: string): Promise<vscode.TextEditor> {
@@ -250,6 +264,46 @@ suite("Running cells loads the parameters cell first", function () {
       [kParametersCode], ["print(alpha)\n"],
       ["print(alpha)\n"],
       [kParametersCode], ["print(alpha)\n"]
+    ]);
+  });
+
+  test("runs the parameters on the next run when running them was rejected", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    host.next.execute = "rejects";
+    await assert.rejects(executor!.execute(["print(alpha)\n"]), /could not run the code/);
+    assert.deepStrictEqual(host.ran, []);
+    await executor!.execute(["print(alpha)\n"]);
+    await executor!.execute(["print(alpha)\n"]);
+    assert.deepStrictEqual(host.ran, [[kParametersCode], ["print(alpha)\n"], ["print(alpha)\n"]]);
+  });
+
+  test("runs the parameters on the next run when their code failed", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    host.next.execute = "fails";
+    await executor!.execute(["print(alpha)\n"]);
+    await executor!.execute(["print(alpha)\n"]);
+    await executor!.execute(["print(alpha)\n"]);
+    assert.deepStrictEqual(host.ran, [
+      [kParametersCode], ["print(alpha)\n"],
+      [kParametersCode], ["print(alpha)\n"],
+      ["print(alpha)\n"]
+    ]);
+  });
+
+  test("in a knitr document, defines params on the next run when defining them was rejected", async function () {
+    const host = fake();
+    const editor = await open(qmd(["engine: knitr", "params:", "  alpha: 0.1"], ["```{r}", "print(params$alpha)", "```"]));
+    const executor = await cellExecutorWithParameters(host.host, "r", editor.document, engine);
+    host.next.execute = "rejects";
+    await assert.rejects(executor!.execute(["print(params$alpha)\n"]), /could not run the code/);
+    await executor!.execute(["print(params$alpha)\n"]);
+    assert.deepStrictEqual(host.ran, [
+      [knitrParametersCode(["params:", "  alpha: 0.1"])],
+      ["print(params$alpha)\n"]
     ]);
   });
 

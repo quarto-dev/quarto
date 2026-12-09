@@ -175,7 +175,15 @@ export async function cellExecutorWithParameters(
 interface LoadedParametersTracker {
   /** Whether `code` is what last ran, in the session that cells run in now. */
   isLoaded(code: string, inline: boolean): Promise<boolean>;
-  markLoaded(code: string, inline: boolean): Promise<void>;
+  markLoaded(code: string, inline: boolean): Promise<{ sessionKey: string, code: string; }>;
+  /**
+   * Runs `code` in the console with `run`, which calls `onFailed` when the
+   * code fails. The code counts as loaded while it runs, so that a run
+   * started meanwhile doesn't load it too. When `run` rejects or the code
+   * fails, what was loaded before is put back, so that the next run loads the
+   * code again.
+   */
+  load(code: string, run: (onFailed: () => void) => Promise<void>): Promise<void>;
 }
 
 function loadedParametersTracker(
@@ -194,13 +202,49 @@ function loadedParametersTracker(
     ].join("\n");
   };
 
+  const documentKey = document.uri.toString();
+  const isLoaded = async (code: string, inline: boolean) => {
+    const loaded = loadedParameters.get(documentKey);
+    return loaded?.code === code && loaded.sessionKey === await sessionKey(inline);
+  };
+  const markLoaded = async (code: string, inline: boolean) => {
+    const loaded = { sessionKey: await sessionKey(inline), code };
+    loadedParameters.set(documentKey, loaded);
+    return loaded;
+  };
+
   return {
-    isLoaded: async (code, inline) => {
-      const loaded = loadedParameters.get(document.uri.toString());
-      return loaded?.code === code && loaded.sessionKey === await sessionKey(inline);
-    },
-    markLoaded: async (code, inline) => {
-      loadedParameters.set(document.uri.toString(), { sessionKey: await sessionKey(inline), code });
+    isLoaded,
+    markLoaded,
+    load: async (code, run) => {
+      const previous = loadedParameters.get(documentKey);
+      const current = await markLoaded(code, false);
+      const restorePrevious = () => {
+        // unless the entry has been replaced or forgotten since
+        if (loadedParameters.get(documentKey) !== current) {
+          return;
+        }
+        if (previous === undefined) {
+          loadedParameters.delete(documentKey);
+        } else {
+          loadedParameters.set(documentKey, previous);
+        }
+      };
+
+      let failed = false;
+      try {
+        await run(() => { failed = true; });
+      } catch (error) {
+        restorePrevious();
+        throw error;
+      }
+      if (failed) {
+        restorePrevious();
+        return;
+      }
+      // marked again, as running can be what starts the session (in Positron,
+      // when no console is open yet)
+      await markLoaded(code, false);
     }
   };
 }
@@ -231,19 +275,15 @@ function withKnitrParametersYaml(
     if (await tracker.isLoaded(code, false)) {
       return;
     }
-    // marked before running, so that a run started meanwhile doesn't load
-    // them too, and again after, as running can be what starts the session
-    // (in Positron, when no console is open yet)
-    await tracker.markLoaded(code, false);
-    await executor.execute([code], document.isUntitled ? undefined : document.uri);
-    await tracker.markLoaded(code, false);
+    await tracker.load(code, (onFailed) =>
+      executor.execute([code], document.isUntitled ? undefined : document.uri, undefined, { onFailed }));
   };
 
   const wrapped: CellExecutor = {
     ...executor,
-    execute: async (blocks, editorUri, executionMetadata) => {
+    execute: async (blocks, editorUri, executionMetadata, options) => {
       await loadParams();
-      return executor.execute(blocks, editorUri, executionMetadata);
+      return executor.execute(blocks, editorUri, executionMetadata, options);
     },
   };
 
@@ -316,12 +356,12 @@ function withJupyterParametersCell(
     if (await tracker.isLoaded(parameters.code, false)) {
       return;
     }
-    // marked before running, so that a run started meanwhile doesn't load
-    // them too, and again after, as running can be what starts the session
-    // (in Positron, when no console is open yet)
-    await tracker.markLoaded(parameters.code, false);
-    await executor.execute([parameters.code], document.isUntitled ? undefined : document.uri, [parameters.metadata]);
-    await tracker.markLoaded(parameters.code, false);
+    await tracker.load(parameters.code, (onFailed) => executor.execute(
+      [parameters.code],
+      document.isUntitled ? undefined : document.uri,
+      [parameters.metadata],
+      { onFailed }
+    ));
   };
 
   // whether the editor's selection is within the parameters cell, in which
@@ -338,13 +378,23 @@ function withJupyterParametersCell(
       const parameters = findParameters();
       if (parameters === undefined) {
         // execute normally
-        return executor.execute(blocks, editorUri, executionMetadata);
+        return executor.execute(blocks, editorUri, executionMetadata, options);
       }
       const doesExecutionIncludeParameters = blocks.includes(parameters.code);
       if (doesExecutionIncludeParameters) {
-        // execute normally then mark params as loaded
-        await executor.execute(blocks, editorUri, executionMetadata);
-        await tracker.markLoaded(parameters.code, false);
+        // execute normally then mark params as loaded, unless a block failed
+        // (the host doesn't say which, so it may be the parameters)
+        let failed = false;
+        await executor.execute(blocks, editorUri, executionMetadata, {
+          ...options,
+          onFailed: (error) => {
+            failed = true;
+            options?.onFailed?.(error);
+          }
+        });
+        if (!failed) {
+          await tracker.markLoaded(parameters.code, false);
+        }
         return;
       }
       // a piece of the parameters cell, which the user is running manually.
@@ -353,13 +403,13 @@ function withJupyterParametersCell(
         options?.partOfCell !== undefined && parameters.range.isEqual(options.partOfCell);
       if (isExecutingSelectionInParametersCell) {
         // execute normally
-        return executor.execute(blocks, editorUri, executionMetadata);
+        return executor.execute(blocks, editorUri, executionMetadata, options);
       }
 
-      // execute params code, then execute normally, then mark params as loaded
+      // execute params code (which marks params as loaded, unless that
+      // fails), then execute normally
       await autoLoadParams(parameters);
-      await executor.execute(blocks, editorUri, executionMetadata);
-      await tracker.markLoaded(parameters.code, false);
+      await executor.execute(blocks, editorUri, executionMetadata, options);
     },
   };
 

@@ -24,6 +24,11 @@ export interface CellExecuteOptions {
   // can, VS Code cannot. Not called when the code could not be run at all,
   // for which `execute` rejects.
   onFailed?: (error: Error) => void;
+  // enter a blank line in the console after the code, which sets code that
+  // is not in the document (e.g. what defines a knitr document's `params`)
+  // apart from the cell that runs next. Only the VS Code R executor does:
+  // the others either don't show such code or have no console of lines.
+  blankLineAfter?: boolean;
 }
 
 export interface SilentExecutionResult {
@@ -90,8 +95,6 @@ interface VSCodeCellExecutor extends CellExecutor {
   requiredExtensionName?: string;
   requiredExtension?: string[];
   requiredVersion?: string;
-  execute: (blocks: string[], editorUri?: Uri) => Promise<void>;
-  executeSelection?: () => Promise<void>;
 }
 
 const jupyterCellExecutor = (language: string): VSCodeCellExecutor => ({
@@ -125,8 +128,9 @@ const rCellExecutor: VSCodeCellExecutor = {
   requiredExtension: ["REditorSupport.r", "Ikuyadeu.r"],
   requiredExtensionName: "R",
   requiredVersion: "2.4.0",
-  execute: async (blocks: string[]) => {
-    await commands.executeCommand("r.runSelection", blocks.join("\n").trim());
+  execute: async (blocks, _editorUri, _executionMetadata, options) => {
+    const code = blocks.join("\n").trim();
+    await commands.executeCommand("r.runSelection", options?.blankLineAfter ? `${code}\n` : code);
   },
   executeSelection: async () => {
     await commands.executeCommand("r.runSelection");

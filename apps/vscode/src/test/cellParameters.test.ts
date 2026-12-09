@@ -79,14 +79,14 @@ suite("Reading the params in a knitr document's front matter", function () {
     assert.strictEqual(
       knitrParametersCode(["params:", "  path: \"C:\\\\data\""]),
       "if (requireNamespace(\"knitr\", quietly = TRUE)) " +
-      "params <- lapply(knitr::knit_params(r\"--(---\nparams:\n  path: \"C:\\\\data\"\n---)--\"), function(param) param$value)" +
+      "params <- lapply(knitr::knit_params_yaml(r\"--(params:\n  path: \"C:\\\\data\"\n)--\"), function(param) param$value)" +
       " else stop(\"Install the knitr package to load this document's params.\", call. = FALSE)\n"
     );
   });
 
   test("picks a raw string delimiter that the YAML does not hold", function () {
     const code = knitrParametersCode(["params:", "  text: ')--\"'"]);
-    assert.ok(code.includes("r\"---(---\nparams:\n  text: ')--\"'\n---)---\""), code);
+    assert.ok(code.includes("r\"---(params:\n  text: ')--\"'\n)---\""), code);
   });
 });
 
@@ -111,6 +111,8 @@ suite("Running cells loads the parameters cell first", function () {
      * without running the code, or runs code that `fails`.
      */
     next: { execute?: "rejects" | "fails"; };
+    /** For each entry of `ran`, whether a blank line was asked for after it. */
+    blankLineAfter: boolean[];
     /** The code run silently, when the host can (see `fake`). */
     ranSilently: string[];
     /** How the next silent run goes, once. */
@@ -123,6 +125,7 @@ suite("Running cells loads the parameters cell first", function () {
     const session: Fake["session"] = {};
     const next: Fake["next"] = {};
     const ranSilently: string[] = [];
+    const blankLineAfter: boolean[] = [];
     const nextSilent: Fake["nextSilent"] = {};
     const executor: CellExecutor = {
       execute: async (blocks, _editorUri, _executionMetadata, options) => {
@@ -132,6 +135,7 @@ suite("Running cells loads the parameters cell first", function () {
           throw new Error("could not run the code");
         }
         ran.push(blocks);
+        blankLineAfter.push(options?.blankLineAfter === true);
         session.key = session.starts ?? session.key;
         if (outcome === "fails") {
           options?.onFailed?.(new Error("the code failed"));
@@ -157,7 +161,7 @@ suite("Running cells loads the parameters cell first", function () {
       cellExecutorForLanguage: async () => executor,
       cellSessionKey: async () => session.key,
     } as unknown as ExtensionHost;
-    return { host, ran, inline: inlineRan, session, next, ranSilently, nextSilent };
+    return { host, ran, inline: inlineRan, session, next, blankLineAfter, ranSilently, nextSilent };
   }
 
   async function open(content: string): Promise<vscode.TextEditor> {
@@ -458,6 +462,8 @@ suite("Running cells loads the parameters cell first", function () {
     await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
     await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "z <- 3"));
     assert.deepStrictEqual(host.ran, [[kKnitrParametersCode], ["print(params$alpha)\n"], ["z <- 3\n"]]);
+    // the code that defines params is set apart from the cell's in the console
+    assert.deepStrictEqual(host.blankLineAfter, [true, false, false]);
   });
 
   /** Records the warnings shown while `body` runs. */

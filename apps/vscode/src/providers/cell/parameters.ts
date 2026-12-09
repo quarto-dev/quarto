@@ -101,15 +101,15 @@ export function frontMatterParametersLines(frontMatterYaml: string): string[] | 
  * For example, for `["params:", "  alpha: 0.1"]`:
  *
  * ```r
- * if (requireNamespace("knitr", quietly = TRUE)) params <- lapply(knitr::knit_params(r"--(---
- * params:
+ * if (requireNamespace("knitr", quietly = TRUE)) params <- lapply(knitr::knit_params_yaml(r"--(params:
  *   alpha: 0.1
- * ---)--"), function(param) param$value) else stop("Install the knitr package to load this document's params.", call. = FALSE)
+ * )--"), function(param) param$value) else stop("Install the knitr package to load this document's params.", call. = FALSE)
  * ```
  */
 export function knitrParametersCode(parametersLines: string[]): string {
-  const yaml = rRawString(["---", ...parametersLines, "---"].join("\n"));
-  const loadParams = `params <- lapply(knitr::knit_params(${yaml}), function(param) param$value)`;
+  // ends in a line break, so that the raw string closes on a line of its own
+  const yaml = rRawString(parametersLines.map((line) => `${line}\n`).join(""));
+  const loadParams = `params <- lapply(knitr::knit_params_yaml(${yaml}), function(param) param$value)`;
   const explainNoKnitr = `stop("Install the knitr package to load this document's params.", call. = FALSE)`;
   // a single statement: the lines break only within the raw string, and
   // `else` follows on the line that ends the `if` branch
@@ -129,7 +129,8 @@ async function runKnitrParametersCode(
 ): Promise<void> {
   const editorUri = document.isUntitled ? undefined : document.uri;
   if (executor.executeSilently === undefined) {
-    return executor.execute([code], editorUri, undefined, { onFailed });
+    // the user sees the code, so a blank line sets it apart from the cell's
+    return executor.execute([code], editorUri, undefined, { onFailed, blankLineAfter: true });
   }
 
   const { error, stderr } = await executor.executeSilently(code, editorUri);

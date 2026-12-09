@@ -527,6 +527,10 @@ function withJupyterParametersCell(
         cellRanges = [parameters.range, ...cellRanges];
       }
       await executeInlineCells(documentUri, cellRanges, executionMetadata);
+      // marked loaded also when the parameters cell failed: Positron's
+      // `executeInlineCell` does not say whether a cell failed, so the next
+      // run doesn't load the parameters again until their code changes, the
+      // session restarts, or the user runs Load Parameters
       await tracker.markLoaded(parameters.code, true);
     };
   }

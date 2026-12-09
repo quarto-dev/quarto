@@ -43,7 +43,7 @@ import {
   executeSelectionInteractive,
   executeAtPositionInteractive,
 } from "./executors";
-import { cellExecutorWithParameters } from "./parameters";
+import { cellExecutorWithParameters, loadParameters } from "./parameters";
 import { ExtensionHost } from "../../host";
 import { tryAcquirePositronApi } from "@posit-dev/positron";
 import { isKnitrDocument, isKnitrOnlyLanguage } from "../../host/executors";
@@ -65,6 +65,7 @@ export function cellCommands(host: ExtensionHost, engine: MarkdownEngine): Comma
     new RunCellsAboveCommand(host, engine),
     new RunCellsBelowCommand(host, engine),
     new RunAllCellsCommand(host, engine),
+    new LoadParametersCommand(host, engine),
     new GoToNextCellCommand(host, engine),
     new GoToPreviousCellCommand(host, engine),
   ];
@@ -745,6 +746,34 @@ class RunAllCellsCommand extends RunCommand implements Command {
       .map((block) => ({ language: block.language, code: codeWithoutOptions(block.language, block.code) }));
     if (await this.runCells(editor.document, context.activeLanguage, cells)) {
       await activateIfRequired(editor);
+    }
+  }
+}
+
+/**
+ * Loads the active document's parameters again on request: after a restart
+ * of the session that the host cannot tell of (as in VS Code), they are not
+ * loaded again on their own.
+ */
+class LoadParametersCommand implements Command {
+  constructor(
+    private readonly host_: ExtensionHost,
+    private readonly engine_: MarkdownEngine
+  ) { }
+  public readonly id = "quarto.loadParameters";
+
+  public async execute(): Promise<void> {
+    const document = VisualEditorProvider.activeEditor()?.document ?? window.activeTextEditor?.document;
+    if (!document || !isQuartoDoc(document)) {
+      return;
+    }
+    switch (await loadParameters(this.host_, document, this.engine_)) {
+      case "none":
+        window.showInformationMessage("This document has no parameters to load.");
+        break;
+      case "inline":
+        window.showInformationMessage("The `params` of a Knitr engine document can't be loaded on request while inline output is on.");
+        break;
     }
   }
 }

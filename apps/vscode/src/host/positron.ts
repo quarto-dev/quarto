@@ -294,6 +294,26 @@ export async function hostExplainUnrunnableCell(
 const sessionGenerations = new Map<string, number>();
 
 /**
+ * Identifies `session`, and changes when it restarts: its id and the number
+ * of times it has restarted or exited since it was first seen here, e.g.
+ * `python-1a2b3c#1`.
+ */
+function sessionKey(session: positron.BaseLanguageRuntimeSession): string {
+  const sessionId = session.metadata.sessionId;
+  if (!sessionGenerations.has(sessionId)) {
+    sessionGenerations.set(sessionId, 0);
+    // not disposed: it lives as long as the session does
+    session.onDidChangeRuntimeState?.((state) => {
+      // compared as strings: the `positron` module is types only
+      if (["restarting", "exited"].includes(String(state))) {
+        sessionGenerations.set(sessionId, (sessionGenerations.get(sessionId) ?? 0) + 1);
+      }
+    });
+  }
+  return `${sessionId}#${sessionGenerations.get(sessionId)}`;
+}
+
+/**
  * Identifies the console session that `runtimeLanguage` code runs in, and
  * changes when that session restarts. Undefined when there is no such session
  * yet, or when several could be the one.
@@ -313,22 +333,26 @@ async function consoleSessionKey(runtimeLanguage: string): Promise<string | unde
       const candidates = (await runtime.getActiveSessions()).filter(isConsoleFor);
       session = candidates.length === 1 ? candidates[0] : undefined;
     }
-    if (session === undefined) {
-      return undefined;
-    }
+    return session && sessionKey(session);
+  } catch {
+    return undefined;
+  }
+}
 
-    const sessionId = session.metadata.sessionId;
-    if (!sessionGenerations.has(sessionId)) {
-      sessionGenerations.set(sessionId, 0);
-      // not disposed: it lives as long as the session does
-      session.onDidChangeRuntimeState?.((state) => {
-        // compared as strings: the `positron` module is types only
-        if (["restarting", "exited"].includes(String(state))) {
-          sessionGenerations.set(sessionId, (sessionGenerations.get(sessionId) ?? 0) + 1);
-        }
-      });
-    }
-    return `${sessionId}#${sessionGenerations.get(sessionId)}`;
+/**
+ * Identifies the session that the cells of `document` run in with inline
+ * output, and changes when that session restarts. Positron runs them in a
+ * notebook session of the document's uri. Undefined when the document has no
+ * such session yet.
+ */
+async function inlineSessionKey(document: vscode.TextDocument): Promise<string | undefined> {
+  const runtime = tryAcquirePositronApi()?.runtime;
+  if (runtime === undefined) {
+    return undefined;
+  }
+  try {
+    const session = await runtime.getNotebookSession(document.uri);
+    return session && sessionKey(session);
   } catch {
     return undefined;
   }
@@ -536,8 +560,8 @@ export function positronExtensionHost(outputChannel?: vscode.LogOutputChannel): 
     cellRuntimeLanguage: (language: string, document: vscode.TextDocument, engine: MarkdownEngine) =>
       positronRuntimeLanguage(language, isKnitrDocument(document, engine)),
 
-    cellSessionKey: (runtimeLanguage: string, _document: vscode.TextDocument, inline: boolean) =>
-      inline ? Promise.resolve(undefined) : consoleSessionKey(runtimeLanguage),
+    cellSessionKey: (runtimeLanguage: string, document: vscode.TextDocument, inline: boolean) =>
+      inline ? inlineSessionKey(document) : consoleSessionKey(runtimeLanguage),
 
     // e.g. an {Rcpp} cell run together with {r} cells is compiled in R
     cellCodeForRuntime: (language: string, code: string) =>

@@ -19,9 +19,10 @@ import {
 
 import { CellExecutor, ExtensionHost } from "../../host";
 import { isKnitrDocument } from "../../host/executors";
+import { isInlineOutputEnabled } from "../../host/positron";
 import { documentFrontMatterYaml } from "../../markdown/document";
 import { MarkdownEngine } from "../../markdown/engine";
-import { cellMetadataForBlock, codeWithoutOptionsFromBlock } from "./executors";
+import { cellMetadataForBlock, codeWithoutOptionsFromBlock, executeInteractive } from "./executors";
 import { cellOptionsForToken, kExecuteEval } from "./options";
 
 const kParametersTag = "parameters";
@@ -113,6 +114,8 @@ export function knitrParametersCode(parametersLines: string[]): string {
  * session it ran in (see `sessionKey`). Only the latest session is kept: a
  * new one replaces it. The parameters cell is run again when its code changes
  * or the session is another one, which in Positron includes a restarted one.
+ * VS Code cannot tell sessions apart, so there a restart goes unnoticed until
+ * the user runs the Load Parameters command (see `loadParameters`).
  *
  * For example, after running cells of `report.qmd` in a Positron Python
  * console that has restarted once (the parts of a session key are joined by
@@ -250,6 +253,34 @@ function loadedParametersTracker(
 }
 
 /**
+ * Defines `params` in the console with `executor`, the one for R cells of
+ * the knitr `document`, unless what the front matter declares is loaded
+ * already. Answers whether the front matter declares any.
+ */
+function knitrParametersLoader(
+  executor: CellExecutor,
+  host: ExtensionHost,
+  document: TextDocument,
+  engine: MarkdownEngine
+): () => Promise<boolean> {
+  const runtimeLanguage = host.cellRuntimeLanguage?.("r", document, engine) ?? "r";
+  const tracker = loadedParametersTracker(host, runtimeLanguage, document);
+
+  return async () => {
+    const lines = frontMatterParametersLines(documentFrontMatterYaml(engine, document));
+    if (lines === undefined) {
+      return false;
+    }
+    const code = knitrParametersCode(lines);
+    if (!(await tracker.isLoaded(code, false))) {
+      await tracker.load(code, (onFailed) =>
+        executor.execute([code], document.isUntitled ? undefined : document.uri, undefined, { onFailed }));
+    }
+    return true;
+  };
+}
+
+/**
  * Wraps the executor for R cells of a knitr document, so that it first
  * defines `params` from the front matter (see `knitrParametersCode`) when that
  * has not been done yet, or the `params` there have changed since.
@@ -263,21 +294,7 @@ function withKnitrParametersYaml(
   document: TextDocument,
   engine: MarkdownEngine
 ): CellExecutor {
-  const runtimeLanguage = host.cellRuntimeLanguage?.("r", document, engine) ?? "r";
-  const tracker = loadedParametersTracker(host, runtimeLanguage, document);
-
-  const loadParams = async () => {
-    const lines = frontMatterParametersLines(documentFrontMatterYaml(engine, document));
-    if (lines === undefined) {
-      return;
-    }
-    const code = knitrParametersCode(lines);
-    if (await tracker.isLoaded(code, false)) {
-      return;
-    }
-    await tracker.load(code, (onFailed) =>
-      executor.execute([code], document.isUntitled ? undefined : document.uri, undefined, { onFailed }));
-  };
+  const loadParams = knitrParametersLoader(executor, host, document, engine);
 
   const wrapped: CellExecutor = {
     ...executor,
@@ -308,9 +325,33 @@ function withKnitrParametersYaml(
 
 /** A Jupyter document's parameters cell, as it is run. */
 interface JupyterParametersCellCode {
+  language: string;
   code: string;
   range: Range;
   metadata: Record<string, unknown>;
+}
+
+/**
+ * Finds the document's parameters cell in `tokens` and
+ * returns its code, range and metadata.
+ *
+ * Returns undefined when there is no parameters cell, or when the cell should
+ * not be run: it is empty, or has `eval: false`.
+ */
+function jupyterParametersCellCode(tokens: Token[]): JupyterParametersCellCode | undefined {
+  const cell = parametersCell(tokens);
+  if (cell === undefined || cellOptionsForToken(cell)[kExecuteEval] === false) {
+    return undefined;
+  }
+  const code = codeWithoutOptionsFromBlock(cell);
+  if (code.trim().length === 0) {
+    return undefined;
+  }
+  const range = new Range(
+    new Position(cell.range.start.line, cell.range.start.character),
+    new Position(cell.range.end.line, cell.range.end.character)
+  );
+  return { language: languageNameFromBlock(cell), code, range, metadata: cellMetadataForBlock(cell) ?? {} };
 }
 
 /**
@@ -331,24 +372,10 @@ function withJupyterParametersCell(
   // the parameters cell of this document, when it shares a runtime with
   // `language` cells and is one that is run
   const findParameters = (): JupyterParametersCellCode | undefined => {
-    const cell = parametersCell(engine.parse(document));
-    if (
-      cell === undefined ||
-      cellOptionsForToken(cell)[kExecuteEval] === false ||
-      runtimeOf(languageNameFromBlock(cell)) !== runtimeOf(language)
-    ) {
-      return undefined;
-    }
-
-    const code = codeWithoutOptionsFromBlock(cell);
-    if (code.trim().length === 0) {
-      return undefined;
-    }
-    const range = new Range(
-      new Position(cell.range.start.line, cell.range.start.character),
-      new Position(cell.range.end.line, cell.range.end.character)
-    );
-    return { code, range, metadata: cellMetadataForBlock(cell) ?? {} };
+    const parameters = jupyterParametersCellCode(engine.parse(document));
+    return parameters !== undefined && runtimeOf(parameters.language) === runtimeOf(language)
+      ? parameters
+      : undefined;
   };
 
   // run the parameters cell in the console, unless it has already run there
@@ -454,4 +481,43 @@ function withJupyterParametersCell(
   }
 
   return wrapped;
+}
+
+/**
+ * Loads the parameters of `document` now, whether or not they count as
+ * loaded: for when the session has restarted and the host cannot tell (as in
+ * VS Code). Works with the `quarto.cells.autoLoadParameters` setting off too.
+ *
+ * Answers `"loaded"` when the parameters were run, `"none"` when the document
+ * has none that can be run, and `"inline"` for a knitr document whose cells
+ * run with inline output: the code that defines `params` is not in the
+ * document, and so cannot run inline.
+ */
+export async function loadParameters(
+  host: ExtensionHost,
+  document: TextDocument,
+  engine: MarkdownEngine
+): Promise<"loaded" | "none" | "inline"> {
+  if (isKnitrDocument(document, engine)) {
+    const executor = await host.cellExecutorForLanguage("r", document, engine);
+    if (executor === undefined) {
+      return "none";
+    }
+    if (isInlineOutputEnabled() && !document.isUntitled && executor.executeInlineCells) {
+      return frontMatterParametersLines(documentFrontMatterYaml(engine, document)) ? "inline" : "none";
+    }
+    forgetLoadedParameters(document.uri);
+    return (await knitrParametersLoader(executor, host, document, engine)()) ? "loaded" : "none";
+  }
+
+  const parameters = jupyterParametersCellCode(engine.parse(document));
+  // the wrapped executor, so that running the parameters cell counts
+  const executor = parameters &&
+    await cellExecutorWithParameters(host, parameters.language, document, engine);
+  if (parameters === undefined || executor === undefined) {
+    return "none";
+  }
+  forgetLoadedParameters(document.uri);
+  await executeInteractive(executor, [parameters.code], document, [parameters.range], [parameters.metadata]);
+  return "loaded";
 }

@@ -12,6 +12,7 @@ import {
   forgetAllLoadedParameters,
   frontMatterParametersLines,
   knitrParametersCode,
+  loadParameters,
   parametersCell
 } from "../providers/cell/parameters";
 
@@ -333,6 +334,68 @@ suite("Running cells loads the parameters cell first", function () {
     const parametersLine = lineOf(editor, "#| tags: [parameters]") - 1;
     assert.deepStrictEqual(host.inline, [[parametersLine, useLine - 1], [useLine - 1]]);
     assert.deepStrictEqual(host.ran, []);
+  });
+
+  test("with inline output, the parameters cell runs inline again once the session restarts", async function () {
+    const host = fake(true);
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    const useLine = lineOf(editor, "print(alpha)");
+    const useRange = new vscode.Range(useLine - 1, 0, useLine + 1, 3);
+    const parametersLine = lineOf(editor, "#| tags: [parameters]") - 1;
+    host.session.key = "inline#0";
+    await executor!.executeInlineCells!(editor.document.uri, [useRange]);
+    await executor!.executeInlineCells!(editor.document.uri, [useRange]);
+    host.session.key = "inline#1";
+    await executor!.executeInlineCells!(editor.document.uri, [useRange]);
+    await executor!.executeInlineCells!(editor.document.uri, [useRange]);
+    assert.deepStrictEqual(host.inline, [
+      [parametersLine, useLine - 1], [useLine - 1],
+      [parametersLine, useLine - 1], [useLine - 1]
+    ]);
+  });
+
+  test("Load Parameters runs the parameters cell again, though it counts as loaded", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(alpha)"));
+    // the session restarts, which the host cannot tell (as in VS Code)
+    await run(host, editor, "quarto.loadParameters", lineOf(editor, "print(alpha)"));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(alpha)"));
+    assert.deepStrictEqual(host.ran, [
+      [kParametersCode], ["print(alpha)\n"],
+      [kParametersCode],
+      ["print(alpha)\n"]
+    ]);
+  });
+
+  test("Load Parameters works with the setting off, and runs nothing without parameters", async function () {
+    await vscode.workspace.getConfiguration("quarto").update("cells.autoLoadParameters", false, vscode.ConfigurationTarget.Global);
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    await run(host, editor, "quarto.loadParameters", 0);
+    assert.deepStrictEqual(host.ran, [[kParametersCode]]);
+
+    const none = await open(qmd(["jupyter: python3"], kUse));
+    assert.strictEqual(await loadParameters(host.host, none.document, engine), "none");
+    assert.deepStrictEqual(host.ran, [[kParametersCode]]);
+  });
+
+  test("in a knitr document, Load Parameters defines params again", async function () {
+    const host = fake();
+    const editor = await open(qmd(
+      ["engine: knitr", "params:", "  alpha: 0.1"],
+      ["```{r}", "print(params$alpha)", "```"]
+    ));
+    const code = knitrParametersCode(["params:", "  alpha: 0.1"]);
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+    await run(host, editor, "quarto.loadParameters", 0);
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+    assert.deepStrictEqual(host.ran, [
+      [code], ["print(params$alpha)\n"],
+      [code],
+      ["print(params$alpha)\n"]
+    ]);
   });
 
   test("running a line of the parameters cell does not run the whole cell", async function () {

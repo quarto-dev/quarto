@@ -212,6 +212,29 @@ suite("Running cells loads the parameters cell first", function () {
     assert.deepStrictEqual(host.ran, [[kParametersCode], ["print(alpha)\n"], ["y = 2\n"]]);
   });
 
+  test("does not run the parameters before a cell above them, which they can need", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kOther, kParameters, kUse));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "y = 2"));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(alpha)"));
+    assert.deepStrictEqual(host.ran, [["y = 2\n"], [kParametersCode], ["print(alpha)\n"]]);
+  });
+
+  test("does not run the parameters before a piece of a cell above them", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kOther, kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    await executor!.execute(["y = 2"], undefined, undefined, { partOfCell: cellRange(editor, "y = 2") });
+    assert.deepStrictEqual(host.ran, [["y = 2"]]);
+  });
+
+  test("Run Cells Above from above the parameters cell does not run it", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kOther, ["```{python}", "z = 3", "```"], kParameters, kUse));
+    await run(host, editor, "quarto.runCellsAbove", lineOf(editor, "z = 3"));
+    assert.deepStrictEqual(host.ran, [["y = 2\n"]]);
+  });
+
   test("runs them again once the parameters cell is edited", async function () {
     const host = fake();
     const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
@@ -358,6 +381,18 @@ suite("Running cells loads the parameters cell first", function () {
     const parametersLine = lineOf(editor, "#| tags: [parameters]") - 1;
     assert.deepStrictEqual(host.inline, [[parametersLine, useLine - 1], [useLine - 1]]);
     assert.deepStrictEqual(host.ran, []);
+  });
+
+  test("with inline output, a cell above the parameters cell runs inline alone, and does not load them", async function () {
+    const host = fake(true);
+    const editor = await open(qmd(["jupyter: python3"], kOther, kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    const otherRange = cellRange(editor, "y = 2");
+    const useRange = cellRange(editor, "print(alpha)");
+    await executor!.executeInlineCells!(editor.document.uri, [otherRange]);
+    await executor!.executeInlineCells!(editor.document.uri, [useRange]);
+    const parametersLine = cellRange(editor, "alpha = 0.1").start.line;
+    assert.deepStrictEqual(host.inline, [[otherRange.start.line], [parametersLine, useRange.start.line]]);
   });
 
   test("with inline output, the parameters cell runs inline again once the session restarts", async function () {

@@ -104,7 +104,13 @@ export async function executeInteractive(
     executor.executeInlineCells) {
     return await executor.executeInlineCells(document.uri, ranges, metadata);
   }
-  return await executor.execute(blocks, !document.isUntitled ? document.uri : undefined, metadata, options);
+  const cellRanges = options?.cellRanges ?? ranges;
+  return await executor.execute(
+    blocks,
+    !document.isUntitled ? document.uri : undefined,
+    metadata,
+    cellRanges ? { ...options, cellRanges } : options
+  );
 }
 
 

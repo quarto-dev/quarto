@@ -187,10 +187,15 @@ abstract class RunCommand {
   }
 
   // run the whole of a visual editor block, without its cell options
-  protected async runVisualBlock(editor: QuartoVisualEditor, block: { language: string; code: string; }) {
+  protected async runVisualBlock(editor: QuartoVisualEditor, context: CodeViewActiveBlockContext, block: CodeViewBlock) {
     const executor = await this.cellExecutorForLanguage(block.language, editor.document, this.engine_);
     if (executor) {
-      await executeInteractive(executor, [codeWithoutOptions(block.language, block.code)], editor.document);
+      // where the block is, which the parameters cell needs to know (see
+      // `cellExecutorWithParameters`), but not as `ranges`, which would run
+      // the block inline
+      const range = visualBlockRange(this.engine_.parse(editor.document), context, block);
+      await executeInteractive(executor, [codeWithoutOptions(block.language, block.code)], editor.document,
+        undefined, undefined, range ? { cellRanges: [range] } : undefined);
       await activateIfRequired(editor);
     }
   }
@@ -287,7 +292,7 @@ class RunCurrentCellCommand extends RunCommand implements Command {
   ): Promise<void> {
     const activeBlock = context.blocks.find(block => block.active);
     if (activeBlock) {
-      await this.runVisualBlock(editor, activeBlock);
+      await this.runVisualBlock(editor, context, activeBlock);
     }
   }
 }
@@ -319,7 +324,7 @@ class RunNextCellCommand extends RunCommand implements Command {
     const nextBlock = context.blocks[activeBlockIndex + 1];
     if (nextBlock) {
       await editor.setBlockSelection(context, "nextblock");
-      await this.runVisualBlock(editor, nextBlock);
+      await this.runVisualBlock(editor, context, nextBlock);
     } else {
       window.showInformationMessage("No more cells available to execute");
     }
@@ -353,7 +358,7 @@ class RunPreviousCellCommand extends RunCommand implements Command {
     const prevBlock = context.blocks[activeBlockIndex - 1];
     if (prevBlock) {
       await editor.setBlockSelection(context, "prevblock");
-      await this.runVisualBlock(editor, prevBlock);
+      await this.runVisualBlock(editor, context, prevBlock);
     } else {
       window.showInformationMessage("No more cells available to execute");
     }
@@ -458,7 +463,7 @@ class RunCurrentCommand extends RunCommand implements Command {
     if (activeBlock) {
       const executor = await this.cellExecutorForLanguage(activeBlock.language, editor.document, this.engine_, true);
       if (executor?.runsWholeCell) {
-        await this.runVisualBlock(editor, activeBlock);
+        await this.runVisualBlock(editor, context, activeBlock);
         return;
       }
     }
@@ -470,7 +475,7 @@ class RunCurrentCommand extends RunCommand implements Command {
         // A language Positron runs but this extension has no virtual document
         // for (e.g. `ggsql`) has no statement ranges here to step through, so
         // run the whole cell.
-        await this.runVisualBlock(editor, activeBlock);
+        await this.runVisualBlock(editor, context, activeBlock);
       } else if (activeBlock && selection.length <= 0 && activeEmbeddedLanguage) {
         const codeLines = lines(activeBlock.code);
         const vdoc = virtualDocForCode(codeLines, activeEmbeddedLanguage);
@@ -505,7 +510,7 @@ class RunCurrentCommand extends RunCommand implements Command {
       // if the selection is empty and this isn't a knitr document then it resolves to run cell
       if (selection.length <= 0 && !isKnitrDocument(editor.document, this.engine_)) {
         if (activeBlock) {
-          await this.runVisualBlock(editor, activeBlock);
+          await this.runVisualBlock(editor, context, activeBlock);
         }
       } else {
         const executor = await this.cellExecutorForLanguage(context.activeLanguage, editor.document, this.engine_);
@@ -569,7 +574,9 @@ class RunCurrentAdvanceCommand extends RunCommand implements Command {
     if (activeBlock) {
       const executor = await this.cellExecutorForLanguage(activeBlock.language, editor.document, this.engine_);
       if (executor) {
-        await executeInteractive(executor, [codeWithoutOptions(activeBlock.language, activeBlock.code)], editor.document);
+        const range = visualBlockRange(this.engine_.parse(editor.document), context, activeBlock);
+        await executeInteractive(executor, [codeWithoutOptions(activeBlock.language, activeBlock.code)], editor.document,
+          undefined, undefined, range ? { cellRanges: [range] } : undefined);
         const blockContext = await editor.getActiveBlockContext();
         if (blockContext) {
           await editor.setBlockSelection(blockContext, "nextblock");

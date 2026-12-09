@@ -19,6 +19,9 @@ export interface CellExecuteOptions {
   // the range in the document of the cell that the blocks are a piece of,
   // when a line, statement or selection of a cell is run rather than the cell
   partOfCell?: Range;
+  // the ranges in the document of the cells that the blocks are, when they
+  // are whole cells and the caller knows where they are
+  cellRanges?: Range[];
   // called when the code was run and failed (it raised an error, was
   // interrupted, or its session exited), by hosts that can tell: Positron
   // can, VS Code cannot. Not called when the code could not be run at all,

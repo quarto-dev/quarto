@@ -433,12 +433,20 @@ function withJupyterParametersCell(
     ));
   };
 
+  // whether all of `ranges` start above the parameters cell: cells there can
+  // be what the parameters cell needs (e.g. imports), so running them doesn't
+  // load the parameters. False when `ranges` is unknown or empty.
+  const isAboveParameters = (parameters: JupyterParametersCellCode, ranges: Range[] | undefined) =>
+    ranges !== undefined && ranges.length > 0 &&
+    ranges.every((range) => range.start.line < parameters.range.start.line);
+
   // whether the editor's selection is within the parameters cell, in which
-  // case the user is running that cell by hand, a piece at a time
-  const isSelectionInParameters = (parameters: JupyterParametersCellCode) => {
+  // case the user is running that cell by hand, a piece at a time, or above
+  // it (see `isAboveParameters`)
+  const isSelectionInOrAboveParameters = (parameters: JupyterParametersCellCode) => {
     const editor = window.activeTextEditor;
     return editor?.document.uri.toString() === document.uri.toString() &&
-      parameters.range.contains(editor.selection);
+      (parameters.range.contains(editor.selection) || isAboveParameters(parameters, [editor.selection]));
   };
 
   const wrapped: CellExecutor = {
@@ -470,7 +478,8 @@ function withJupyterParametersCell(
       // The caller says which cell the piece is from.
       const isExecutingSelectionInParametersCell =
         options?.partOfCell !== undefined && parameters.range.isEqual(options.partOfCell);
-      if (isExecutingSelectionInParametersCell) {
+      const runRanges = options?.partOfCell ? [options.partOfCell] : options?.cellRanges;
+      if (isExecutingSelectionInParametersCell || isAboveParameters(parameters, runRanges)) {
         // execute normally
         return executor.execute(blocks, editorUri, executionMetadata, options);
       }
@@ -486,7 +495,7 @@ function withJupyterParametersCell(
     const executeSelection = executor.executeSelection;
     wrapped.executeSelection = async () => {
       const parameters = findParameters();
-      if (parameters !== undefined && !isSelectionInParameters(parameters)) {
+      if (parameters !== undefined && !isSelectionInOrAboveParameters(parameters)) {
         await autoLoadParams(parameters);
       }
       return executeSelection();
@@ -497,7 +506,7 @@ function withJupyterParametersCell(
     const executeAtPosition = executor.executeAtPosition;
     wrapped.executeAtPosition = async (uri, position) => {
       const parameters = findParameters();
-      if (parameters !== undefined && !isSelectionInParameters(parameters)) {
+      if (parameters !== undefined && !isSelectionInOrAboveParameters(parameters)) {
         await autoLoadParams(parameters);
       }
       return executeAtPosition(uri, position);
@@ -508,7 +517,7 @@ function withJupyterParametersCell(
     const executeInlineCells = executor.executeInlineCells;
     wrapped.executeInlineCells = async (documentUri, cellRanges, executionMetadata) => {
       const parameters = findParameters();
-      if (parameters === undefined) {
+      if (parameters === undefined || isAboveParameters(parameters, cellRanges)) {
         return executeInlineCells(documentUri, cellRanges, executionMetadata);
       }
       const runsParameters = cellRanges.some((range) => range.intersection(parameters.range) !== undefined);

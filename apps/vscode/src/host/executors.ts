@@ -15,8 +15,19 @@ import { workspace } from "vscode";
 import { JupyterKernelspec } from "core";
 import { Position } from "vscode";
 
+export interface CellExecuteOptions {
+  // the range in the document of the cell that the blocks are a piece of,
+  // when a line, statement or selection of a cell is run rather than the cell
+  partOfCell?: Range;
+}
+
 export interface CellExecutor {
-  execute: (blocks: string[], editorUri?: Uri, executionMetadata?: Record<string, unknown>[]) => Promise<void>;
+  execute: (
+    blocks: string[],
+    editorUri?: Uri,
+    executionMetadata?: Record<string, unknown>[],
+    options?: CellExecuteOptions
+  ) => Promise<void>;
   executeSelection?: () => Promise<void>;
   executeAtPosition?: (uri: Uri, pos: Position) => Promise<Position>;
   executeInlineCells?: (documentUri: Uri, cellRanges: Range[], executionMetadata?: Record<string, unknown>[]) => Promise<void>;

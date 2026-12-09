@@ -334,7 +334,7 @@ function withJupyterParametersCell(
 
   const wrapped: CellExecutor = {
     ...executor,
-    execute: async (blocks, editorUri, executionMetadata) => {
+    execute: async (blocks, editorUri, executionMetadata, options) => {
       const parameters = findParameters();
       if (parameters === undefined) {
         // execute normally
@@ -347,11 +347,11 @@ function withJupyterParametersCell(
         await tracker.markLoaded(parameters.code, false);
         return;
       }
-      // a selection of the parameters cell, which the user is running manually
-      const isExecutingSelectionOfParameters = blocks.length === 1 &&
-        blocks[0].trim().length > 0 &&
-        parameters.code.includes(blocks[0].trim());
-      if (isExecutingSelectionOfParameters) {
+      // a piece of the parameters cell, which the user is running manually.
+      // The caller says which cell the piece is from.
+      const isExecutingSelectionInParametersCell =
+        options?.partOfCell !== undefined && parameters.range.isEqual(options.partOfCell);
+      if (isExecutingSelectionInParametersCell) {
         // execute normally
         return executor.execute(blocks, editorUri, executionMetadata);
       }

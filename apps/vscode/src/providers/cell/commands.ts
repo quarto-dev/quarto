@@ -8,7 +8,7 @@
 
 import { lines } from "core";
 import { Range as LSRange } from 'vscode-languageserver-types';
-import { CodeViewActiveBlockContext } from "editor-types";
+import { CodeViewActiveBlockContext, CodeViewBlock } from "editor-types";
 import {
   Position,
   Range,
@@ -22,6 +22,7 @@ import {
   Token,
   TokenCodeBlock,
   TokenMath,
+  codeForExecutableLanguageBlock,
   isDisplayMath,
   isExecutableLanguageBlock,
   languageBlockAtPosition,
@@ -435,7 +436,9 @@ class RunCurrentCommand extends RunCommand implements Command {
           }
 
           // run code
-          await executeInteractive(executor, [selection], editor.document);
+          await executeInteractive(executor, [selection], editor.document, undefined, undefined, {
+            partOfCell: toVscodeRange(block.range)
+          });
         }
       }
     }
@@ -506,11 +509,14 @@ class RunCurrentCommand extends RunCommand implements Command {
       } else {
         const executor = await this.cellExecutorForLanguage(context.activeLanguage, editor.document, this.engine_);
         if (executor) {
+          const options = activeBlock && {
+            partOfCell: visualBlockRange(this.engine_.parse(editor.document), context, activeBlock)
+          };
           if (selection.length > 0) {
-            await executeInteractive(executor, [selection], editor.document);
+            await executeInteractive(executor, [selection], editor.document, undefined, undefined, options);
             await editor.setBlockSelection(context, "nextline");
           } else if (activeBlock) { // if the selection is empty take the whole line as the selection
-            await executeInteractive(executor, [lines(activeBlock.code)[context.selection.start.line]], editor.document);
+            await executeInteractive(executor, [lines(activeBlock.code)[context.selection.start.line]], editor.document, undefined, undefined, options);
             await editor.setBlockSelection(context, "nextline");
           }
 
@@ -877,6 +883,31 @@ async function activateIfRequired(editor: QuartoVisualEditor) {
 }
 
 /** Convert a plain LSP-style range to a VS Code Range instance. */
+/**
+ * The range in the document of a block of the visual editor, which knows its
+ * blocks by their code rather than by where they are in the document: that of
+ * the document's cell with the same language and code, and when several
+ * cells have them, the one in the same place among those.
+ *
+ * None when the document has no such cell (e.g. it is behind the editor).
+ */
+function visualBlockRange(
+  tokens: Token[],
+  context: CodeViewActiveBlockContext,
+  block: CodeViewBlock
+): Range | undefined {
+  const sameCode = (language: string, code: string) =>
+    language === block.language && code.trim() === block.code.trim();
+  const index = context.blocks
+    .filter((other) => sameCode(other.language, other.code))
+    .indexOf(block);
+  const cells = tokens.filter((token): token is TokenMath | TokenCodeBlock =>
+    isExecutableLanguageBlock(token) &&
+    sameCode(languageNameFromBlock(token), codeForExecutableLanguageBlock(token)));
+  const cell = cells[index];
+  return cell && toVscodeRange(cell.range);
+}
+
 function toVscodeRange(range: LSRange): Range {
   return new Range(
     new Position(range.start.line, range.start.character),

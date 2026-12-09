@@ -24,6 +24,7 @@ import { lines } from "core";
 import { cellOptionsForToken, kExecuteEval, leadingOptionYaml } from "./options";
 
 import { CellExecutor, ExtensionHost } from "../../host";
+import { CellExecuteOptions } from "../../host/executors";
 import { MarkdownEngine } from "../../markdown/engine";
 import { isInlineOutputEnabled } from "../../host/positron";
 import { Position } from "vscode";
@@ -91,7 +92,8 @@ export async function executeInteractive(
   blocks: string[],
   document: TextDocument,
   ranges?: Range[],
-  metadata?: Record<string, unknown>[]
+  metadata?: Record<string, unknown>[],
+  options?: CellExecuteOptions
 ): Promise<void> {
   // If inline output is enabled, the document has a URI, and the executor supports
   // inline execution, use that instead of the standard console execution
@@ -102,7 +104,7 @@ export async function executeInteractive(
     executor.executeInlineCells) {
     return await executor.executeInlineCells(document.uri, ranges, metadata);
   }
-  return await executor.execute(blocks, !document.isUntitled ? document.uri : undefined, metadata);
+  return await executor.execute(blocks, !document.isUntitled ? document.uri : undefined, metadata, options);
 }
 
 

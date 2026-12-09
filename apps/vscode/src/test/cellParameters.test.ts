@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
 import * as assert from "assert";
 
+import { isExecutableLanguageBlock } from "quarto-core";
+
 import { ExtensionHost } from "../host";
 import { CellExecutor } from "../host/executors";
 import { MarkdownEngine } from "../markdown/engine";
@@ -141,6 +143,18 @@ suite("Running cells loads the parameters cell first", function () {
     return line;
   }
 
+  /** The range of the cell that has a line `text`. */
+  function cellRange(editor: vscode.TextEditor, text: string): vscode.Range {
+    const line = lineOf(editor, text);
+    const cell = engine.parse(editor.document).find((token) =>
+      isExecutableLanguageBlock(token) && token.range.start.line <= line && line <= token.range.end.line);
+    assert.ok(cell, `expected a cell with a line "${text}"`);
+    return new vscode.Range(
+      cell!.range.start.line, cell!.range.start.character,
+      cell!.range.end.line, cell!.range.end.character
+    );
+  }
+
   setup(function () {
     engine = new MarkdownEngine();
     forgetAllLoadedParameters();
@@ -271,8 +285,23 @@ suite("Running cells loads the parameters cell first", function () {
     const host = fake();
     const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
     const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
-    await executor!.execute(["ratio = 2"]);
+    await executor!.execute(["ratio = 2"], undefined, undefined, { partOfCell: cellRange(editor, "alpha = 0.1") });
     assert.deepStrictEqual(host.ran, [["ratio = 2"]]);
+  });
+
+  test("runs the parameters before a cell whose code is text of the parameters cell", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, ["```{python}", "alpha", "```"]));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "alpha"));
+    assert.deepStrictEqual(host.ran, [[kParametersCode], ["alpha\n"]]);
+  });
+
+  test("runs the parameters before a piece of another cell that is text of the parameters cell", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    await executor!.execute(["alpha"], undefined, undefined, { partOfCell: cellRange(editor, "print(alpha)") });
+    assert.deepStrictEqual(host.ran, [[kParametersCode], ["alpha"]]);
   });
 
   test("leaves a knitr document alone", async function () {

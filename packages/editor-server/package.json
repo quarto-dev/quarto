@@ -22,10 +22,10 @@
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/tmp": "^0.2.6",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "eslint-config-custom-server": "*",
     "tsx": "^4.23.15",
-    "vscode-languageserver": "^11.0.1"
+    "vscode-languageserver": "^11.0.2"
   },
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",

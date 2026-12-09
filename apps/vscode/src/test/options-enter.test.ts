@@ -122,10 +122,73 @@ suite("Enter on cell option lines", function () {
     );
   });
 
-  test("Inserts a plain new line in cells whose options use block comments", async function () {
+  test("Continues an option line that is a block comment", async function () {
+    await assertEnter(
+      ["```{sas}", "*| echo: false;‸", "proc print; run;", "```"],
+      ["```{sas}", "*| echo: false;", "*| ‸;", "proc print; run;", "```"]
+    );
+  });
+
+  test("Continues a block comment option line with its spacing", async function () {
     await assertEnter(
       ["```{c}", "/*| echo: false */‸", "```"],
-      ["```{c}", "/*| echo: false */", "‸", "```"]
+      ["```{c}", "/*| echo: false */", "/*| ‸ */", "```"]
+    );
+  });
+
+  test("Continues a block comment option line from before its closing characters", async function () {
+    await assertEnter(
+      ["```{sas}", "*| echo: false‸;", "```"],
+      ["```{sas}", "*| echo: false;", "*| ‸;", "```"]
+    );
+  });
+
+  test("Keeps the indentation of a block comment option line", async function () {
+    await assertEnter(
+      ["  ```{sas}", "  *| echo: false;‸", "  ```"],
+      ["  ```{sas}", "  *| echo: false;", "  *| ‸;", "  ```"]
+    );
+  });
+
+  test("Splits a block comment option line at the cursor", async function () {
+    await assertEnter(
+      ["```{c}", "/*| echo: ‸false */", "```"],
+      ["```{c}", "/*| echo: */", "/*| ‸false */", "```"]
+    );
+  });
+
+  test("Clears an empty block comment option line and stays on it", async function () {
+    await assertEnter(
+      ["```{sas}", "*| echo: false;", "*| ‸;", "```"],
+      ["```{sas}", "*| echo: false;", "‸", "```"]
+    );
+  });
+
+  test("Clears an empty block comment option line with spacing", async function () {
+    await assertEnter(
+      ["```{c}", "/*| ‸ */", "```"],
+      ["```{c}", "‸", "```"]
+    );
+  });
+
+  test("Inserts a plain new line on a block comment option line without its closing characters", async function () {
+    await assertEnter(
+      ["```{sas}", "*| echo: false‸", "```"],
+      ["```{sas}", "*| echo: false", "‸", "```"]
+    );
+  });
+
+  test("Inserts a plain new line on the sas option marker in an r cell", async function () {
+    await assertEnter(
+      ["```{r}", "*| echo: false;‸", "```"],
+      ["```{r}", "*| echo: false;", "‸", "```"]
+    );
+  });
+
+  test("Inserts a plain new line on a markdown list item that looks like an option", async function () {
+    await assertEnter(
+      ["* | a | b |‸", "", "```{sas}", "proc print; run;", "```"],
+      ["* | a | b |", "‸", "", "```{sas}", "proc print; run;", "```"]
     );
   });
 

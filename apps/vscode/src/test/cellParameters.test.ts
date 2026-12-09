@@ -471,6 +471,17 @@ suite("Running cells loads the parameters cell first", function () {
     assert.deepStrictEqual(host.atPosition, [0, 1, 2]);
   });
 
+  test("with inline output, the parameters cell runs inline ahead of a cell right after it", async function () {
+    const host = fake(true);
+    // no blank line between the parameters cell and the next cell
+    const editor = await open(["---", "jupyter: python3", "---", "", ...kParameters, ...kUse, ""].join("\n"));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    const parametersRange = cellRange(editor, "alpha = 0.1");
+    const useRange = cellRange(editor, "print(alpha)");
+    await executor!.executeInlineCells!(editor.document.uri, [useRange]);
+    assert.deepStrictEqual(host.inline, [[parametersRange.start.line, useRange.start.line]]);
+  });
+
   test("with inline output, the parameters cell runs inline again once the session restarts", async function () {
     const host = fake(true);
     const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));

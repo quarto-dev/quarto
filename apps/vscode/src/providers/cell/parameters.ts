@@ -531,7 +531,10 @@ function withJupyterParametersCell(
       if (parameters === undefined || isAboveParameters(parameters, cellRanges)) {
         return executeInlineCells(documentUri, cellRanges, executionMetadata);
       }
-      const runsParameters = cellRanges.some((range) => range.intersection(parameters.range) !== undefined);
+      // by where the ranges start: a cell's range can end on the first line of
+      // the cell after it, when no blank line is between them
+      const runsParameters = cellRanges.some((range) =>
+        range.start.line >= parameters.range.start.line && range.start.line < parameters.range.end.line);
       if (!runsParameters && !(await tracker.isLoaded(parameters.code, true))) {
         // the parameters cell runs inline too, ahead of the requested cells
         executionMetadata = [parameters.metadata, ...(executionMetadata ?? cellRanges.map(() => ({})))];

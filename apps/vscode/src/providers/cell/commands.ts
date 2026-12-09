@@ -76,7 +76,19 @@ interface CellToRun {
   language: string;
   code: string;
   range?: Range;
+  // where a visual editor cell is in the document: unlike `range`, it does
+  // not make the cell run inline (see `CellExecuteOptions.cellRanges`)
+  location?: Range;
   metadata?: Record<string, unknown>;
+}
+
+/** A visual editor cell to run with other cells. */
+function visualCellToRun(tokens: Token[], context: CodeViewActiveBlockContext, block: CodeViewBlock): CellToRun {
+  return {
+    language: block.language,
+    code: codeWithoutOptions(block.language, block.code),
+    location: visualBlockRange(tokens, context, block),
+  };
 }
 
 /** A source editor cell to run with other cells. */
@@ -240,7 +252,12 @@ abstract class RunCommand {
     const validRanges = ranges.length === code.length ? ranges : undefined;
     const metadata = cells.map((cell) => cell.metadata);
     const validMetadata = metadata.some(m => m !== undefined) ? metadata.map(m => m ?? {}) : undefined;
-    await executeInteractive(executor, code, document, validRanges, validMetadata);
+    const locations = cells.flatMap((cell) => {
+      const location = cell.range ?? cell.location;
+      return location ? [location] : [];
+    });
+    const options = locations.length === code.length ? { cellRanges: locations } : undefined;
+    await executeInteractive(executor, code, document, validRanges, validMetadata, options);
     return true;
   }
 
@@ -489,6 +506,7 @@ class RunCurrentCommand extends RunCommand implements Command {
 
         const executor = await this.cellExecutorForLanguage(context.activeLanguage, editor.document, this.engine_);
         if (executor) {
+          const partOfCell = visualBlockRange(this.engine_.parse(editor.document), context, activeBlock);
           const nextStatementPos = await withVirtualDocUri(
             vdoc,
             parentUri,
@@ -496,7 +514,8 @@ class RunCurrentCommand extends RunCommand implements Command {
             (uri) => executeAtPositionInteractive(
               executor,
               uri,
-              positionIntoVdoc(context.selection.start)
+              positionIntoVdoc(context.selection.start),
+              partOfCell
             )
           );
 
@@ -639,12 +658,13 @@ class RunCellsAboveCommand extends RunCommand implements Command {
   ): Promise<void> {
     const runtimeOf = this.runtimeOf(editor.document);
     const runtime = runtimeOf(context.activeLanguage);
+    const tokens = this.engine_.parse(editor.document);
     const cells: CellToRun[] = [];
     for (const block of context.blocks) {
       if (block.active) {
         break;
       } else if (runtimeOf(block.language) === runtime) {
-        cells.push({ language: block.language, code: codeWithoutOptions(block.language, block.code) });
+        cells.push(visualCellToRun(tokens, context, block));
       }
     }
     if (await this.runCells(editor.document, context.activeLanguage, cells)) {
@@ -697,12 +717,13 @@ class RunCellsBelowCommand extends RunCommand implements Command {
   ): Promise<void> {
     const runtimeOf = this.runtimeOf(editor.document);
     const runtime = runtimeOf(context.activeLanguage);
+    const tokens = this.engine_.parse(editor.document);
     let cells: CellToRun[] | undefined;
     for (const block of context.blocks) {
       if (block.active) {
         cells = [];
       } else if (cells && runtimeOf(block.language) === runtime) {
-        cells.push({ language: block.language, code: codeWithoutOptions(block.language, block.code) });
+        cells.push(visualCellToRun(tokens, context, block));
       }
     }
     if (cells && await this.runCells(editor.document, context.activeLanguage, cells)) {
@@ -748,9 +769,10 @@ class RunAllCellsCommand extends RunCommand implements Command {
   ): Promise<void> {
     const runtimeOf = this.runtimeOf(editor.document);
     const runtime = runtimeOf(context.activeLanguage);
+    const tokens = this.engine_.parse(editor.document);
     const cells = context.blocks
       .filter((block) => runtimeOf(block.language) === runtime)
-      .map((block) => ({ language: block.language, code: codeWithoutOptions(block.language, block.code) }));
+      .map((block) => visualCellToRun(tokens, context, block));
     if (await this.runCells(editor.document, context.activeLanguage, cells)) {
       await activateIfRequired(editor);
     }

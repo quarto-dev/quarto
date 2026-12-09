@@ -356,9 +356,9 @@ function withKnitrParametersYaml(
 
   if (executor.executeAtPosition) {
     const executeAtPosition = executor.executeAtPosition;
-    wrapped.executeAtPosition = async (uri, position) => {
+    wrapped.executeAtPosition = async (uri, position, partOfCell) => {
       await loadParams();
-      return executeAtPosition(uri, position);
+      return executeAtPosition(uri, position, partOfCell);
     };
   }
 
@@ -440,9 +440,13 @@ function withJupyterParametersCell(
     ranges !== undefined && ranges.length > 0 &&
     ranges.every((range) => range.start.line < parameters.range.start.line);
 
-  // whether the editor's selection is within the parameters cell, in which
-  // case the user is running that cell by hand, a piece at a time, or above
-  // it (see `isAboveParameters`)
+  // whether `partOfCell` is the parameters cell, in which case the user is
+  // running that cell by hand, a piece at a time, or a cell above it (see
+  // `isAboveParameters`)
+  const isPieceInOrAboveParameters = (parameters: JupyterParametersCellCode, partOfCell: Range) =>
+    parameters.range.isEqual(partOfCell) || isAboveParameters(parameters, [partOfCell]);
+
+  // the same for the source editor's selection (see `isPieceInOrAboveParameters`)
   const isSelectionInOrAboveParameters = (parameters: JupyterParametersCellCode) => {
     const editor = window.activeTextEditor;
     return editor?.document.uri.toString() === document.uri.toString() &&
@@ -457,7 +461,11 @@ function withJupyterParametersCell(
         // execute normally
         return executor.execute(blocks, editorUri, executionMetadata, options);
       }
-      const doesExecutionIncludeParameters = blocks.includes(parameters.code);
+      // by where the cells are, when the caller says: their code can differ
+      // from the parsed code (e.g. in the visual editor, at the end)
+      const doesExecutionIncludeParameters = options?.cellRanges
+        ? options.cellRanges.some((range) => range.isEqual(parameters.range))
+        : options?.partOfCell === undefined && blocks.some((block) => block.trim() === parameters.code.trim());
       if (doesExecutionIncludeParameters) {
         // execute normally then mark params as loaded, unless a block failed
         // (the host doesn't say which, so it may be the parameters)
@@ -474,12 +482,12 @@ function withJupyterParametersCell(
         }
         return;
       }
-      // a piece of the parameters cell, which the user is running manually.
-      // The caller says which cell the piece is from.
-      const isExecutingSelectionInParametersCell =
-        options?.partOfCell !== undefined && parameters.range.isEqual(options.partOfCell);
-      const runRanges = options?.partOfCell ? [options.partOfCell] : options?.cellRanges;
-      if (isExecutingSelectionInParametersCell || isAboveParameters(parameters, runRanges)) {
+      // a piece of a cell, which the caller says, or whole cells above the
+      // parameters cell
+      const skipLoad = options?.partOfCell !== undefined
+        ? isPieceInOrAboveParameters(parameters, options.partOfCell)
+        : isAboveParameters(parameters, options?.cellRanges);
+      if (skipLoad) {
         // execute normally
         return executor.execute(blocks, editorUri, executionMetadata, options);
       }
@@ -504,12 +512,15 @@ function withJupyterParametersCell(
 
   if (executor.executeAtPosition) {
     const executeAtPosition = executor.executeAtPosition;
-    wrapped.executeAtPosition = async (uri, position) => {
+    wrapped.executeAtPosition = async (uri, position, partOfCell) => {
       const parameters = findParameters();
-      if (parameters !== undefined && !isSelectionInOrAboveParameters(parameters)) {
+      const skipLoad = parameters === undefined || (partOfCell !== undefined
+        ? isPieceInOrAboveParameters(parameters, partOfCell)
+        : isSelectionInOrAboveParameters(parameters));
+      if (!skipLoad) {
         await autoLoadParams(parameters);
       }
-      return executeAtPosition(uri, position);
+      return executeAtPosition(uri, position, partOfCell);
     };
   }
 

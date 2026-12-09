@@ -50,7 +50,10 @@ export interface CellExecutor {
     options?: CellExecuteOptions
   ) => Promise<void>;
   executeSelection?: () => Promise<void>;
-  executeAtPosition?: (uri: Uri, pos: Position) => Promise<Position>;
+  // `partOfCell` is the range in the document of the cell that `pos` is in,
+  // when `uri` is not the document's (e.g. a virtual document of a visual
+  // editor cell)
+  executeAtPosition?: (uri: Uri, pos: Position, partOfCell?: Range) => Promise<Position>;
   executeInlineCells?: (documentUri: Uri, cellRanges: Range[], executionMetadata?: Record<string, unknown>[]) => Promise<void>;
   // runs code that is not in the document (e.g. what defines a knitr
   // document's `params`) without showing the code or its output in the

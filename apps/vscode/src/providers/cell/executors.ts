@@ -114,9 +114,9 @@ export async function executeInteractive(
 }
 
 
-export async function executeAtPositionInteractive(executor: CellExecutor, uri: Uri, position: Position) {
+export async function executeAtPositionInteractive(executor: CellExecutor, uri: Uri, position: Position, partOfCell?: Range) {
   if (executor?.executeAtPosition) {
-    return await executor.executeAtPosition(uri, position);
+    return await executor.executeAtPosition(uri, position, partOfCell);
   }
 }
 // attempt language aware execution of current selection (returns false

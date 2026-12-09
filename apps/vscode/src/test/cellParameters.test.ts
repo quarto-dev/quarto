@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as assert from "assert";
 
-import { isExecutableLanguageBlock } from "quarto-core";
+import { codeForExecutableLanguageBlock, isExecutableLanguageBlock, languageNameFromBlock } from "quarto-core";
 
 import { ExtensionHost } from "../host";
 import { CellExecutor, SilentExecutionResult } from "../host/executors";
@@ -117,6 +117,8 @@ suite("Running cells loads the parameters cell first", function () {
     ranSilently: string[];
     /** How the next silent run goes, once. */
     nextSilent: { result?: SilentExecutionResult; };
+    /** The lines that `executeAtPosition` ran from. */
+    atPosition: number[];
   }
 
   function fake(inline = false, silent = false): Fake {
@@ -127,6 +129,7 @@ suite("Running cells loads the parameters cell first", function () {
     const ranSilently: string[] = [];
     const blankLineAfter: boolean[] = [];
     const nextSilent: Fake["nextSilent"] = {};
+    const atPosition: number[] = [];
     const executor: CellExecutor = {
       execute: async (blocks, _editorUri, _executionMetadata, options) => {
         const outcome = next.execute;
@@ -140,6 +143,10 @@ suite("Running cells loads the parameters cell first", function () {
         if (outcome === "fails") {
           options?.onFailed?.(new Error("the code failed"));
         }
+      },
+      executeAtPosition: async (_uri, position) => {
+        atPosition.push(position.line);
+        return position;
       },
       ...(inline ? {
         executeInlineCells: async (_uri: vscode.Uri, ranges: vscode.Range[]) => {
@@ -161,7 +168,7 @@ suite("Running cells loads the parameters cell first", function () {
       cellExecutorForLanguage: async () => executor,
       cellSessionKey: async () => session.key,
     } as unknown as ExtensionHost;
-    return { host, ran, inline: inlineRan, session, next, blankLineAfter, ranSilently, nextSilent };
+    return { host, ran, inline: inlineRan, session, next, blankLineAfter, ranSilently, nextSilent, atPosition };
   }
 
   async function open(content: string): Promise<vscode.TextEditor> {
@@ -174,6 +181,41 @@ suite("Running cells loads the parameters cell first", function () {
     assert.ok(command, `expected a ${commandId} command`);
     editor.selection = new vscode.Selection(line, 0, line, 0);
     await command!.execute();
+  }
+
+  /**
+   * Runs `commandId` in the visual editor, from the `active`th cell of the
+   * document, through the command's visual editor path with a fake editor
+   * (see the same in cellCommands.test.ts). The visual editor's code of a cell
+   * is `code` of that cell when given, and otherwise the cell's code.
+   */
+  async function runVisual(
+    fakeHost: Fake,
+    editor: vscode.TextEditor,
+    commandId: string,
+    active: number,
+    code: (cellCode: string) => string = (cellCode) => cellCode
+  ) {
+    const command = cellCommands(fakeHost.host, engine).find((c) => c.id === commandId) as unknown as {
+      doExecuteVisualMode(editor: unknown, context: unknown): Promise<void>;
+    };
+    assert.ok(command, `expected a ${commandId} command`);
+    const cells = engine.parse(editor.document).filter(isExecutableLanguageBlock);
+    const blocks = cells.map((cell, pos) => ({
+      pos,
+      language: languageNameFromBlock(cell),
+      code: code(codeForExecutableLanguageBlock(cell)),
+      active: pos === active,
+    }));
+    await command.doExecuteVisualMode(
+      { document: editor.document, hasFocus: async () => true, activate: async () => { } },
+      {
+        activeLanguage: blocks[active].language,
+        blocks,
+        selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+        selectedText: "",
+      }
+    );
   }
 
   function lineOf(editor: vscode.TextEditor, text: string): number {
@@ -393,6 +435,40 @@ suite("Running cells loads the parameters cell first", function () {
     await executor!.executeInlineCells!(editor.document.uri, [useRange]);
     const parametersLine = cellRange(editor, "alpha = 0.1").start.line;
     assert.deepStrictEqual(host.inline, [[otherRange.start.line], [parametersLine, useRange.start.line]]);
+  });
+
+  test("in the visual editor, Run All Cells runs the parameters once, though their code differs at the end", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kParameters, kUse));
+    await runVisual(host, editor, "quarto.runAllCells", 0, (code) => code + "\n");
+    await runVisual(host, editor, "quarto.runCurrentCell", 1);
+    assert.deepStrictEqual(host.ran, [[kParametersCode + "\n", "print(alpha)\n\n"], ["print(alpha)\n"]]);
+  });
+
+  test("in the visual editor, Run Cell and Run Cells Above from above the parameters cell do not run them", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kOther, ["```{python}", "z = 3", "```"], kParameters, kUse));
+    await runVisual(host, editor, "quarto.runCurrentCell", 0);
+    await runVisual(host, editor, "quarto.runCellsAbove", 1);
+    await runVisual(host, editor, "quarto.runCurrentCell", 3);
+    assert.deepStrictEqual(host.ran, [["y = 2\n"], ["y = 2\n"], [kParametersCode], ["print(alpha)\n"]]);
+  });
+
+  test("running a statement of a visual editor cell loads the parameters only below them", async function () {
+    const host = fake();
+    const editor = await open(qmd(["jupyter: python3"], kOther, kParameters, kUse));
+    const executor = await cellExecutorWithParameters(host.host, "python", editor.document, engine);
+    // a virtual document's uri; the source editor's selection, below the
+    // parameters cell, is not where the visual editor runs
+    const vdoc = vscode.Uri.parse("untitled:vdoc.py");
+    const below = lineOf(editor, "print(alpha)");
+    editor.selection = new vscode.Selection(below, 0, below, 0);
+    await executor!.executeAtPosition!(vdoc, new vscode.Position(0, 0), cellRange(editor, "y = 2"));
+    await executor!.executeAtPosition!(vdoc, new vscode.Position(1, 0), cellRange(editor, "alpha = 0.1"));
+    assert.deepStrictEqual(host.ran, []);
+    await executor!.executeAtPosition!(vdoc, new vscode.Position(2, 0), cellRange(editor, "print(alpha)"));
+    assert.deepStrictEqual(host.ran, [[kParametersCode]]);
+    assert.deepStrictEqual(host.atPosition, [0, 1, 2]);
   });
 
   test("with inline output, the parameters cell runs inline again once the session restarts", async function () {

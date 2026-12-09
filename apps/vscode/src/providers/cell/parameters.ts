@@ -14,7 +14,8 @@ import {
   Token,
   TokenCodeBlock,
   isExecutableLanguageBlock,
-  languageNameFromBlock
+  languageNameFromBlock,
+  partitionYamlFrontMatter
 } from "quarto-core";
 
 import { CellExecutor, ExtensionHost } from "../../host";
@@ -58,8 +59,9 @@ const isParamsKey = (line: string) => /^params\s*:/.test(line);
 const isBlankOrComment = (line: string) => /^\s*(#.*)?$/.test(line);
 const isIndented = (line: string) => /^\s/.test(line);
 // top level keys start in the first column: what is nested under a key is
-// indented
-const isTopLevelKey = (line: string) => !isBlankOrComment(line) && !isIndented(line);
+// indented, except for the `}` or `]` that closes a flow collection, as in
+// `params: {` ... `}`
+const isTopLevelKey = (line: string) => !isBlankOrComment(line) && !isIndented(line) && !/^[}\]]/.test(line);
 export function frontMatterParametersLines(frontMatterYaml: string): string[] | undefined {
   const lines = frontMatterYaml.split(/\r?\n/);
   const paramsIndex = lines.findIndex(isParamsKey);
@@ -84,6 +86,17 @@ export function frontMatterParametersLines(frontMatterYaml: string): string[] | 
     return undefined;
   }
   return [paramsLine, ...nestedLines];
+}
+
+/**
+ * The lines of `document`'s front matter that declare its `params` (see
+ * `frontMatterParametersLines`). Read from the text, without parsing the
+ * YAML: knitr reads YAML that the extension's parser rejects (e.g. the `}`
+ * of `params: {` ... `}` in the first column).
+ */
+function documentParametersLines(engine: MarkdownEngine, document: TextDocument): string[] | undefined {
+  const frontMatter = partitionYamlFrontMatter(document.getText())?.yaml ?? documentFrontMatterYaml(engine, document);
+  return frontMatterParametersLines(frontMatter);
 }
 
 /**
@@ -310,7 +323,7 @@ function knitrParametersLoader(
   const tracker = loadedParametersTracker(host, runtimeLanguage, document);
 
   return async () => {
-    const lines = frontMatterParametersLines(documentFrontMatterYaml(engine, document));
+    const lines = documentParametersLines(engine, document);
     if (lines === undefined) {
       return false;
     }
@@ -573,7 +586,7 @@ export async function loadParameters(
       return "none";
     }
     if (isInlineOutputEnabled() && !document.isUntitled && executor.executeInlineCells) {
-      return frontMatterParametersLines(documentFrontMatterYaml(engine, document)) ? "inline" : "none";
+      return documentParametersLines(engine, document) ? "inline" : "none";
     }
     forgetLoadedParameters(document.uri);
     return (await knitrParametersLoader(executor, host, document, engine)()) ? "loaded" : "none";

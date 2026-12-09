@@ -69,6 +69,21 @@ suite("Reading the params in a knitr document's front matter", function () {
     assert.deepStrictEqual(frontMatterParametersLines("engine: knitr\nparams:\n  alpha: 0.1\n"), ["params:", "  alpha: 0.1"]);
   });
 
+  test("takes a flow mapping whose closing brace is in the first column", function () {
+    assert.deepStrictEqual(
+      frontMatterParametersLines("params: {\n  alpha: 0.1\n}\nengine: knitr"),
+      ["params: {", "  alpha: 0.1", "}"]
+    );
+    assert.deepStrictEqual(
+      frontMatterParametersLines("params: [\n  alpha\n]\nengine: knitr"),
+      ["params: [", "  alpha", "]"]
+    );
+  });
+
+  test("takes params from front matter with its --- lines", function () {
+    assert.deepStrictEqual(frontMatterParametersLines("---\nparams:\n  alpha: 0.1\n---"), ["params:", "  alpha: 0.1"]);
+  });
+
   test("finds none when there are no params, or they are empty", function () {
     assert.strictEqual(frontMatterParametersLines("title: Report\nengine: knitr"), undefined);
     assert.strictEqual(frontMatterParametersLines("params: # none yet\nengine: knitr"), undefined);
@@ -673,6 +688,16 @@ suite("Running cells loads the parameters cell first", function () {
     const editor = await open(qmd(["engine: knitr", "params:", "  day: !expr Sys.Date()"], ["```{r}", "params", "```"]));
     await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "params"));
     assert.deepStrictEqual(host.ran, [[knitrParametersCode(["params:", "  day: !expr Sys.Date()"])], ["params\n"]]);
+  });
+
+  test("in a knitr document, defines params written as a flow mapping that the YAML parser rejects", async function () {
+    const host = fake();
+    // knitr reads this, but the extension's YAML parser rejects the `}` in
+    // the first column
+    const frontMatter = ["params: {", "  alpha: 0.1", "}", "engine: knitr"];
+    const editor = await open(qmd(frontMatter, kUseR));
+    await run(host, editor, "quarto.runCurrentCell", lineOf(editor, "print(params$alpha)"));
+    assert.deepStrictEqual(host.ran, [[knitrParametersCode(["params: {", "  alpha: 0.1", "}"])], ["print(params$alpha)\n"]]);
   });
 
   test("Run All Cells in a knitr document with an !expr param defines params first, once", async function () {

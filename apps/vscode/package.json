@@ -1549,7 +1549,7 @@
     "editor-core": "*",
     "editor-server": "*",
     "editor-types": "*",
-    "glob": "^14.0.6",
+    "glob": "^15.0.0",
     "highlight.js": "^11.12.0",
     "js-yaml": "^5.5.0",
     "lodash.debounce": "^4.0.8",

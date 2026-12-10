@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import * as positron from 'positron';
 
 import { ExtensionHost, HostWebviewPanel, HostStatementRangeProvider, HostHelpTopicProvider } from '.';
-import { CellExecutor, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
+import { CellExecuteOptions, CellExecutor, SilentExecutionResult, cellExecutorForLanguage, executableLanguages, isKnitrDocument, isKnitrOnlyLanguage, pythonWithReticulate, rcppWithSourceCpp } from './executors';
 import { ExecuteQueue } from './execute-queue';
 import { MarkdownEngine } from '../markdown/engine';
 import { virtualDoc, adjustedPosition, unadjustedRange, withVirtualDocUri, VirtualDocStyle, unadjustedLine } from "../vdoc/vdoc";
@@ -78,18 +78,18 @@ function isConfigurationSet<T>(
  * `ggsql` from the ggsql extension.
  */
 export function contributedRuntimeLanguages(
-  extensions: readonly { packageJSON: unknown }[]
+  extensions: readonly { packageJSON: unknown; }[]
 ): Set<string> {
   const languages = new Set<string>();
   for (const extension of extensions) {
     const packageJSON = extension.packageJSON as
-      { contributes?: { languageRuntimes?: unknown } } | undefined;
+      { contributes?: { languageRuntimes?: unknown; }; } | undefined;
     const contributions = packageJSON?.contributes?.languageRuntimes;
     if (!Array.isArray(contributions)) {
       continue;
     }
     for (const contribution of contributions) {
-      const languageId = (contribution as { languageId?: unknown } | undefined)?.languageId;
+      const languageId = (contribution as { languageId?: unknown; } | undefined)?.languageId;
       if (typeof languageId === "string" && languageId.length > 0) {
         languages.add(languageId);
       }
@@ -290,6 +290,101 @@ export async function hostExplainUnrunnableCell(
   }
 }
 
+// for each session seen by `sessionKey`, by session id: how many times it
+// has restarted or exited, and the listener that counts them
+const watchedSessions = new Map<string, { generation: number; listener?: vscode.Disposable; }>();
+
+/**
+ * Identifies `session`, and changes when it restarts: its id and the number
+ * of times it has restarted or exited since it was first seen here, e.g.
+ * `python-1a2b3c#1`.
+ */
+function sessionKey(session: positron.BaseLanguageRuntimeSession): string {
+  const sessionId = session.metadata.sessionId;
+  let watched = watchedSessions.get(sessionId);
+  if (watched === undefined) {
+    const entry: { generation: number; listener?: vscode.Disposable; } = { generation: 0 };
+    entry.listener = session.onDidChangeRuntimeState?.((state) => {
+      // compared as strings: the `positron` module is types only
+      if (["restarting", "exited"].includes(String(state))) {
+        entry.generation++;
+      }
+    });
+    watchedSessions.set(sessionId, entry);
+    watched = entry;
+    void forgetDeletedSessions(sessionId);
+  }
+  return `${sessionId}#${watched.generation}`;
+}
+
+/**
+ * Stops watching the sessions that are no longer active (other than
+ * `keep`). A session leaves the active sessions only when it is deleted, not
+ * when it exits, and its id is not used again.
+ */
+async function forgetDeletedSessions(keep: string) {
+  const runtime = tryAcquirePositronApi()?.runtime;
+  if (runtime === undefined) {
+    return;
+  }
+  try {
+    const active = new Set((await runtime.getActiveSessions()).map((session) => session.metadata.sessionId));
+    for (const [sessionId, watched] of watchedSessions) {
+      if (sessionId !== keep && !active.has(sessionId)) {
+        watched.listener?.dispose();
+        watchedSessions.delete(sessionId);
+      }
+    }
+  } catch {
+    // keep watching them: the next new session tries again
+  }
+}
+
+/**
+ * Identifies the console session that `runtimeLanguage` code runs in, and
+ * changes when that session restarts. Undefined when there is no such session
+ * yet, or when several could be the one.
+ */
+async function consoleSessionKey(runtimeLanguage: string): Promise<string | undefined> {
+  const runtime = tryAcquirePositronApi()?.runtime;
+  if (runtime === undefined) {
+    return undefined;
+  }
+  try {
+    const isConsoleFor = (session?: positron.BaseLanguageRuntimeSession) =>
+      session?.runtimeMetadata.languageId === runtimeLanguage &&
+      String(session.metadata.sessionMode) === "console";
+
+    let session = await runtime.getForegroundSession();
+    if (!isConsoleFor(session)) {
+      const candidates = (await runtime.getActiveSessions()).filter(isConsoleFor);
+      session = candidates.length === 1 ? candidates[0] : undefined;
+    }
+    return session && sessionKey(session);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Identifies the session that the cells of `document` run in with inline
+ * output, and changes when that session restarts. Positron runs them in a
+ * notebook session of the document's uri. Undefined when the document has no
+ * such session yet.
+ */
+async function inlineSessionKey(document: vscode.TextDocument): Promise<string | undefined> {
+  const runtime = tryAcquirePositronApi()?.runtime;
+  if (runtime === undefined) {
+    return undefined;
+  }
+  try {
+    const session = await runtime.getNotebookSession(document.uri);
+    return session && sessionKey(session);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The code that runs a `language` cell in its runtime: for a hosted cell
  * language such as Rcpp, the host language code that runs it; otherwise the
@@ -362,7 +457,7 @@ function positronRuntimeExecutor(
   outputChannel?: vscode.LogOutputChannel
 ): CellExecutor {
   return {
-    execute: async (blocks: string[], editorUri?: vscode.Uri, executionMetadata?: Record<string, unknown>[]): Promise<void> => {
+    execute: async (blocks: string[], editorUri?: vscode.Uri, executionMetadata?: Record<string, unknown>[], options?: CellExecuteOptions): Promise<void> => {
       const runtime = tryAcquirePositronApi()?.runtime;
 
       if (runtime === undefined) {
@@ -407,7 +502,12 @@ function positronRuntimeExecutor(
               true,       // Whether to allow incomplete code to run
               undefined,  // The execution mode
               undefined,  // The error behavior
-              { onFailed: () => { runtimeFailure = true; } }, // An execution observer
+              { // An execution observer
+                onFailed: (error) => {
+                  runtimeFailure = true;
+                  options?.onFailed?.(error);
+                }
+              },
               undefined,  // The specific session ID in which to execute
               editorUri,  // The document URI
               metadata
@@ -436,6 +536,44 @@ function positronRuntimeExecutor(
       };
 
       await ExecuteQueue.instance.add(executionLanguage, callback);
+    },
+    executeSilently: async (code: string, editorUri?: vscode.Uri): Promise<SilentExecutionResult> => {
+      const runtime = tryAcquirePositronApi()?.runtime;
+      if (runtime === undefined) {
+        throw new Error("The Positron runtime API is not available.");
+      }
+
+      const result: SilentExecutionResult = { stderr: "" };
+      // in the same queue as cell code, so that it runs before the cells
+      // that are run after it
+      await ExecuteQueue.instance.add(runtimeLanguage, async () => {
+        try {
+          await runtime.executeCode(
+            runtimeLanguage,
+            code,
+            false,      // Whether to focus the console
+            true,       // Whether to allow incomplete code to run
+            // Neither the code nor its output is shown, or stored in history.
+            "silent" as positron.RuntimeCodeExecutionMode,
+            undefined,  // The error behavior
+            {
+              onError: (message) => { result.stderr += message; },
+              onFailed: (error) => { result.error = error; }
+            },
+            undefined,  // The specific session ID in which to execute
+            editorUri   // The document URI
+          );
+        } catch (err) {
+          // as in `execute`: a rejection without `onFailed` having fired
+          // means the code could not be submitted to the runtime
+          if (result.error === undefined) {
+            const message = err instanceof Error ? err.message : JSON.stringify(err);
+            outputChannel?.error(`Failed to execute ${runtimeLanguage} code silently: ${message}`);
+            throw err;
+          }
+        }
+      });
+      return result;
     },
     executeSelection: async (): Promise<void> => {
       await vscode.commands.executeCommand('workbench.action.positronConsole.executeCode', { languageId: runtimeLanguage });
@@ -486,6 +624,9 @@ export function positronExtensionHost(outputChannel?: vscode.LogOutputChannel): 
     // cells run together
     cellRuntimeLanguage: (language: string, document: vscode.TextDocument, engine: MarkdownEngine) =>
       positronRuntimeLanguage(language, isKnitrDocument(document, engine)),
+
+    cellSessionKey: (runtimeLanguage: string, document: vscode.TextDocument, inline: boolean) =>
+      inline ? inlineSessionKey(document) : consoleSessionKey(runtimeLanguage),
 
     // e.g. an {Rcpp} cell run together with {r} cells is compiled in R
     cellCodeForRuntime: (language: string, code: string) =>

@@ -255,8 +255,10 @@ suite("Run commands on {Rcpp} cells", function () {
     const command = commandFor(commandId, ran) as unknown as {
       doExecuteVisualMode(editor: unknown, context: unknown): Promise<void>;
     };
+    // a real document: running cells reads it (e.g. for its front matter)
+    const qmd = blocks.map((b) => "```{" + b.language + "}\n" + b.code.trimEnd() + "\n```\n").join("\n");
     const editor = {
-      document: { uri: vscode.Uri.parse("untitled:visual.qmd"), isUntitled: true },
+      document: await vscode.workspace.openTextDocument({ language: "quarto", content: qmd }),
       hasFocus: async () => true,
       activate: async () => { },
     };

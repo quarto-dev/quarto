@@ -59,3 +59,10 @@ test("front matter is passed to the yaml callback as a string", () => {
   md().use(yamlPlugin, (y: unknown) => { yaml = y; }).parse("---\ntitle: Hi\n---\n\nText\n", {});
   assert.equal(yaml, "title: Hi");
 });
+
+test("front matter with an !expr tag is still front matter", () => {
+  const src = "---\ntitle: Hi\nparams:\n  day: !expr Sys.Date()\n---\n\nText\n";
+  const tokens = md().use(yamlPlugin).parse(src, {});
+  assert.equal(tokens[0].type, "front_matter");
+  assert.match(md().use(yamlPlugin).render(src), /<h1>Hi<\/h1>[\s\S]*day: !expr Sys\.Date\(\)/);
+});

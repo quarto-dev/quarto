@@ -15,11 +15,52 @@ import { workspace } from "vscode";
 import { JupyterKernelspec } from "core";
 import { Position } from "vscode";
 
+export interface CellExecuteOptions {
+  // the range in the document of the cell that the blocks are a piece of,
+  // when a line, statement or selection of a cell is run rather than the cell
+  partOfCell?: Range;
+  // the ranges in the document of the cells that the blocks are, when they
+  // are whole cells and the caller knows where they are
+  cellRanges?: Range[];
+  // called when the code was run and failed (it raised an error, was
+  // interrupted, or its session exited), by hosts that can tell: Positron
+  // can, VS Code cannot. Not called when the code could not be run at all,
+  // for which `execute` rejects.
+  onFailed?: (error: Error) => void;
+  // enter a blank line in the console after the code, which sets code that
+  // is not in the document (e.g. what defines a knitr document's `params`)
+  // apart from the cell that runs next. Only the VS Code R executor does:
+  // the others either don't show such code or have no console of lines.
+  blankLineAfter?: boolean;
+}
+
+export interface SilentExecutionResult {
+  // set when the code was run and failed (it raised an error, was
+  // interrupted, or its session exited)
+  error?: Error;
+  // what the code wrote to standard error, e.g. R messages and warnings
+  stderr: string;
+}
+
 export interface CellExecutor {
-  execute: (blocks: string[], editorUri?: Uri, executionMetadata?: Record<string, unknown>[]) => Promise<void>;
+  execute: (
+    blocks: string[],
+    editorUri?: Uri,
+    executionMetadata?: Record<string, unknown>[],
+    options?: CellExecuteOptions
+  ) => Promise<void>;
   executeSelection?: () => Promise<void>;
-  executeAtPosition?: (uri: Uri, pos: Position) => Promise<Position>;
+  // `partOfCell` is the range in the document of the cell that `pos` is in,
+  // when `uri` is not the document's (e.g. a virtual document of a visual
+  // editor cell)
+  executeAtPosition?: (uri: Uri, pos: Position, partOfCell?: Range) => Promise<Position>;
   executeInlineCells?: (documentUri: Uri, cellRanges: Range[], executionMetadata?: Record<string, unknown>[]) => Promise<void>;
+  // runs code that is not in the document (e.g. what defines a knitr
+  // document's `params`) without showing the code or its output in the
+  // console, or adding it to the history, by hosts that can: Positron can,
+  // VS Code cannot. As the user sees nothing of it, the result says how it
+  // went. Rejects when the code could not be run at all.
+  executeSilently?: (code: string, editorUri?: Uri) => Promise<SilentExecutionResult>;
   // the cell can only run as a whole (e.g. C++ in an Rcpp cell), so running
   // the current line, statement or selection runs the whole cell instead
   runsWholeCell?: boolean;
@@ -60,8 +101,6 @@ interface VSCodeCellExecutor extends CellExecutor {
   requiredExtensionName?: string;
   requiredExtension?: string[];
   requiredVersion?: string;
-  execute: (blocks: string[], editorUri?: Uri) => Promise<void>;
-  executeSelection?: () => Promise<void>;
 }
 
 const jupyterCellExecutor = (language: string): VSCodeCellExecutor => ({
@@ -95,8 +134,9 @@ const rCellExecutor: VSCodeCellExecutor = {
   requiredExtension: ["REditorSupport.r", "Ikuyadeu.r"],
   requiredExtensionName: "R",
   requiredVersion: "2.4.0",
-  execute: async (blocks: string[]) => {
-    await commands.executeCommand("r.runSelection", blocks.join("\n").trim());
+  execute: async (blocks, _editorUri, _executionMetadata, options) => {
+    const code = blocks.join("\n").trim();
+    await commands.executeCommand("r.runSelection", options?.blankLineAfter ? `${code}\n` : code);
   },
   executeSelection: async () => {
     await commands.executeCommand("r.runSelection");
@@ -282,16 +322,22 @@ export function pythonWithReticulate(code: string) {
   return `reticulate::repl_python(quiet = TRUE, input = r"--(${code})--")`;
 }
 
-// knitr's Rcpp engine compiles a cell with `Rcpp::sourceCpp(code = ...)`, so
-// running the cell interactively does the same in R. The code goes in an R
-// raw string; C++ raw strings use the same `)--"` syntax, so the delimiter
-// gets as many dashes as it takes not to occur in the code.
-export function rcppWithSourceCpp(code: string) {
+// An R raw string that holds `text` as it is, e.g. `r"--(text)--"`. The
+// delimiter gets as many dashes as it takes not to occur in the text.
+export function rRawString(text: string) {
   let dashes = "--";
-  while (code.includes(`)${dashes}"`)) {
+  while (text.includes(`)${dashes}"`)) {
     dashes += "-";
   }
-  return `Rcpp::sourceCpp(code = r"${dashes}(${code})${dashes}")`;
+  return `r"${dashes}(${text})${dashes}"`;
+}
+
+// knitr's Rcpp engine compiles a cell with `Rcpp::sourceCpp(code = ...)`, so
+// running the cell interactively does the same in R. The code goes in an R
+// raw string; C++ raw strings use the same `)--"` syntax, which the raw
+// string's delimiter avoids.
+export function rcppWithSourceCpp(code: string) {
+  return `Rcpp::sourceCpp(code = ${rRawString(code)})`;
 }
 
 // ensure language extension is loaded (if required)

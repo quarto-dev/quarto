@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.141.0 (Unreleased)
+## 1.141.0 (Release on 2026-12-10)
 
 - Improved code cell option block continuation handling after pressing enter (<https://github.com/quarto-dev/quarto/pull/1261>, <https://github.com/quarto-dev/quarto/pull/1262>).
 - `{Rcpp}` cells in knitr documents can now be run interactively. Like knitr, Quarto compiles a cell with `Rcpp::sourceCpp()` in R, so its exported functions become available to R cells. Only knitr runs `{Rcpp}` cells at render, so in other documents they can't be run interactively either. Run Line and Run Selection run the whole cell, since C++ can't run line by line. In Positron, **Run All**, **Run Above** and **Run Below** run `{Rcpp}` and `{r}` cells together. `//|` cell options such as `eval: false` are now recognized for these cells. In Positron with inline output on, `{Rcpp}` cells run inline in the document's R session in builds with <https://github.com/posit-dev/positron/pull/17563>, and in the R console otherwise (<https://github.com/quarto-dev/quarto/pull/1240>).

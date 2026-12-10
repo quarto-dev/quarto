@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.142.0 (Unreleased)
+
+
 ## 1.141.0 (Release on 2026-12-10)
 
 - Improved code cell option block continuation handling after pressing enter (<https://github.com/quarto-dev/quarto/pull/1261>, <https://github.com/quarto-dev/quarto/pull/1262>).

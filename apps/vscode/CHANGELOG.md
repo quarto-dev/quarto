@@ -8,6 +8,7 @@
 - In Jupyter and knitr qmds, running a cell now first loads parameters if they have not been loaded yet, or if they were edited since last execution. Turn this off with the `quarto.cells.autoLoadParameters` setting. The new **Quarto: Load Parameters** command loads them on request (<https://github.com/quarto-dev/quarto/pull/1246>).
 - Added `registerPreviewLinkCustomHandler()` to the public API, so other extensions can handle links with a custom URI scheme, such as `command:`, when they are clicked in the Quarto preview. Links with a scheme that has no handler still open externally (<https://github.com/quarto-dev/quarto/pull/1260>).
 - Fixed Typst highlighting where a string containing `#` inside a `#context` block or a dotted function call such as `#cetz.canvas(...)` made the rest of the code block, or the rest of a `.typ` file, highlight as a string. `#context` and dotted function calls are now highlighted as code (<https://github.com/quarto-dev/quarto/issues/1263>).
+- Standalone `.typ` files are no longer highlighted with Quarto's bundled Typst grammar when a Typst extension such as Tinymist is installed. Quarto now uses its grammar only for Typst code blocks in Quarto documents (<https://github.com/quarto-dev/quarto/issues/1267>).
 
 
 ## 1.140.0 (Release on 2026-11-30)

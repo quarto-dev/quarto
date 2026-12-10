@@ -4680,7 +4680,7 @@
                 <array>
                   <dict>
                     <key>include</key>
-                    <string>source.typst</string>
+                    <string>source.typst.quarto</string>
                   </dict>
                 </array>
               </dict>

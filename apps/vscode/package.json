@@ -161,8 +161,7 @@
         "path": "./languages/dot/syntaxes/dot.tmLanguage"
       },
       {
-        "language": "typst",
-        "scopeName": "source.typst",
+        "scopeName": "source.typst.quarto",
         "path": "./languages/typst/typst.tmLanguage.json"
       },
       {

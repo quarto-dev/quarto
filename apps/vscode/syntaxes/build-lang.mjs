@@ -418,7 +418,10 @@ const languages = [
     name: "typst",
     language: "typst",
     identifiers: ["typ", "typst"],
-    source: "source.typst",
+    // Not `source.typst`: VS Code keeps one grammar per scope name, so
+    // registering that name would replace the grammar of Typst extensions
+    // such as Tinymist in `.typ` files too.
+    source: "source.typst.quarto",
   },
   {
     name: "csharp",

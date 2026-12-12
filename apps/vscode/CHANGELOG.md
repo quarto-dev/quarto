@@ -2,6 +2,8 @@
 
 ## 1.142.0 (Unreleased)
 
+- Inline math is now highlighted following Pandoc's rules for `$`: math directly after a letter, as in `H$\rho$`, is highlighted, while `$ x$`, `$x $` and `\$x$` are no longer highlighted as math. A `$` inside a `{...}` group, as in `$\text{if $x$}$`, no longer ends the math (<https://github.com/quarto-dev/quarto/issues/575>).
+- Display math written on one line, such as `$$x$$`, is now highlighted as display math instead of as inline math wrapped in `$` (<https://github.com/quarto-dev/quarto/issues/703>).
 
 ## 1.141.0 (Release on 2026-12-10)
 

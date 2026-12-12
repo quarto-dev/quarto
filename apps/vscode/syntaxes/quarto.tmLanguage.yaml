@@ -246,6 +246,7 @@ repository:
     - {include: '#italic'}
     - {include: '#reference'}
     - {include: '#shortcode'}
+    - {include: '#math_display_line'}
     - {include: '#math_inline'}
     - {include: '#raw'}
     - {include: '#strikethrough'}
@@ -329,7 +330,7 @@ repository:
     comment: "Markdown will convert this for us. We match it so that the HTML grammar will not mark it up as invalid."
     match: '<(?![a-zA-Z/?\$!])'
     name: meta.other.valid-bracket.quarto
-  escape: {match: '\\[-`*_#+.!(){}\[\]\\>]', name: constant.character.escape.quarto}
+  escape: {match: '\\[-`*_#+.!(){}\[\]\\>$]', name: constant.character.escape.quarto}
   image-inline:
     captures:
       '1': {name: punctuation.definition.link.description.begin.quarto}
@@ -526,9 +527,16 @@ repository:
       '3': {name: punctuation.definition.strikethrough.quarto}
     match: (~{2,})((?:[^~]|(?!(?<!~)\1(?!~))~)*+)(\1)
     name: markup.strikethrough.quarto
-  math_inline:
-    name: markup.math.inline.quarto
-    match: '(?<=\s|\W|^)(?<!\$)(\$)(.+?)(\$)(?!\$)(?=\s|\W|$)'
+  math_display_line:
+    comment: >-
+      Display math that opens and closes on one line, e.g. $$x$$ or
+      $$x$$ {#eq-label}, on a line of its own or within a paragraph.
+      math_block only takes a $$ that is not closed on its line. As in
+      Pandoc, the math is not empty, and neither \$ nor a $$ inside a
+      {...} group closes it. Group 3 is the {...} group, matched
+      recursively.
+    name: markup.math.block.quarto
+    match: '(\${2})(?!\${2})((?:\\.|(?<brace>\{(?:\\.|[^\\{}]|\g<brace>)*\})|[^\\{])+?)(\${2})'
     captures:
       '1':
         name: keyword.control.import.math.begin.quarto
@@ -536,7 +544,28 @@ repository:
         name: meta.embedded.math.quarto
         patterns:
           - {include: 'text.html.markdown.math#math'}
-      '3':
+      '4':
+        name: keyword.control.import.math.end.quarto
+  math_inline:
+    comment: >-
+      Pandoc's tex_math_dollars rules: the opening $ is not followed by
+      whitespace or another $, the closing $ is not preceded by whitespace
+      or followed by a digit, and neither \$ nor a $ inside a {...} group
+      closes the math, as in $\text{if $x$}$. Nothing is required of the
+      character before the opening $, so H$\rho$ is math, while $5 and $10
+      is not. Group 3 is the {...} group, matched recursively. The
+      look-behind skips the $ of an escaped \$, which #escape takes first
+      anyway, so that a long line of \$ is not scanned once per $.
+    name: markup.math.inline.quarto
+    match: '(?<!(?<!\\)\\)(\$)(?![\s$])((?:\\.|(?<brace>\{(?:\\.|[^\\{}]|\g<brace>)*\})|[^\s\\${]|\s++(?!\$))++)(\$)(?![0-9])'
+    captures:
+      '1':
+        name: keyword.control.import.math.begin.quarto
+      '2':
+        name: meta.embedded.math.quarto
+        patterns:
+          - {include: 'text.html.markdown.math#math'}
+      '4':
         name: keyword.control.import.math.end.quarto
   math_block:
     name: markup.math.block.quarto

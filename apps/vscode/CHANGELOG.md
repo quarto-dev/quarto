@@ -2,6 +2,8 @@
 
 ## 1.142.0 (Unreleased)
 
+- The outline now shows the labels of code cells that set them in the chunk header, such as `{r my-label}` or `{r, label="my-label"}`. Before, only labels set with `#| label:` were shown, and other cells appeared as `(code cell)`. A code cell labelled like a heading, such as `{r setup}` before `# Setup`, no longer changes the heading's link target, so links to `#setup` still go to the heading (<https://github.com/quarto-dev/quarto/issues/686>).
+
 
 ## 1.141.0 (Release on 2026-12-10)
 

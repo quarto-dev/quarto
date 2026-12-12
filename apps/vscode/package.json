@@ -1276,14 +1276,14 @@
           "order": 33,
           "scope": "resource",
           "type": "boolean",
-          "default": "true",
+          "default": true,
           "markdownDescription": "Show line numbers in executable code cells"
         },
         "quarto.visualEditor.spelling": {
           "order": 40,
           "scope": "resource",
           "type": "boolean",
-          "default": "true",
+          "default": true,
           "markdownDescription": "Enable spell checking"
         },
         "quarto.visualEditor.spellingDictionary": {

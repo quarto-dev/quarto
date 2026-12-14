@@ -2,6 +2,7 @@
 
 ## 1.142.0 (Unreleased)
 
+- Fixed the extension staying in "Activating..." forever in workspaces on a slow file system. Activation no longer waits for the extension to set up Lua types, which starts with a search of the workspace for Lua files (<https://github.com/quarto-dev/quarto/pull/1274>).
 
 ## 1.141.0 (Release on 2026-12-10)
 

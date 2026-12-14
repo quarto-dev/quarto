@@ -124,8 +124,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
     // status bar
     activateStatusBar(quartoContext);
 
-    // lua types
-    await activateLuaTypes(context, quartoContext);
+    // lua types (not awaited: the workspace search can be slow, and the
+    // rest of activation does not depend on it)
+    activateLuaTypes(context, quartoContext).catch((error) => {
+      outputChannel.error(`Could not set up Lua types: ${error}`);
+    });
 
     // deno config
     activateDenoConfig(context, engine);

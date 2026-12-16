@@ -97,6 +97,35 @@ export function isTocHeaderEntry(entry?: TocEntry): entry is TocHeaderEntry {
     'headerTextLocation' in entry;
 }
 
+/**
+ * The label in the header line of an R Markdown style code chunk, such as
+ * `{r label, echo=FALSE}` or `{r, label="label"}`.
+ *
+ * As in knitr, the label is the first chunk option if it has no name, and
+ * otherwise the `label` option.
+ */
+function chunkHeaderLabel(line: string): string | undefined {
+  // options follow the engine after a space or comma. (the patterns here
+  // avoid overlapping repetitions, which would backtrack quadratically on
+  // long malformed lines)
+  const header = line.match(/^[\t >]*(?:`{3,}|~{3,})\s*\{[a-zA-Z0-9_-]+(?:[\s,](.*))?\}\s*$/);
+  if (!header?.[1]) {
+    return undefined;
+  }
+  const options = header[1].replace(/^[\s,]+/, "");
+
+  // first option without a name, quoted or not
+  const first = options.match(/^(?:(["'])(.*?)\1\s*|([^,="']+))(?:,|$)/);
+  const label = (first?.[2] ?? first?.[3])?.trim();
+  if (label) {
+    return label;
+  }
+
+  // the label option
+  const option = options.match(/(?:^|[\s,])label\s*=\s*(["'])(.*?)\1/);
+  return option?.[2].trim() || undefined;
+}
+
 export class TableOfContents {
 
   public static async create(parser: Parser, document: Document, token: CancellationToken): Promise<TableOfContents> {
@@ -134,19 +163,25 @@ export class TableOfContents {
     const isWithinIgnoredRange = isWithinRange(tokens, token => isCallout(token) || isTheorem(token) || isProof(token));
     const isWithinTabset = isWithinRange(tokens, isTabset);
 
-    const existingSlugEntries = new Map<string, { count: number }>();
+    const slugger = () => {
+      const existingSlugEntries = new Map<string, { count: number }>();
+      return (text: string) => {
+        let slug = pandocSlugifier.fromHeading(text);
+        const existingSlugEntry = existingSlugEntries.get(slug.value);
+        if (existingSlugEntry) {
+          ++existingSlugEntry.count;
+          slug = pandocSlugifier.fromHeading(slug.value + '-' + existingSlugEntry.count);
+        } else {
+          existingSlugEntries.set(slug.value, { count: 0 });
+        }
+        return slug;
+      };
+    };
 
-    const toSlug = (text: string) => {
-      let slug = pandocSlugifier.fromHeading(text);
-      const existingSlugEntry = existingSlugEntries.get(slug.value);
-      if (existingSlugEntry) {
-        ++existingSlugEntry.count;
-        slug = pandocSlugifier.fromHeading(slug.value + '-' + existingSlugEntry.count);
-      } else {
-        existingSlugEntries.set(slug.value, { count: 0 });
-      }
-      return slug;
-    }
+    // code cells are numbered apart from headings, so that a cell labelled
+    // like a heading does not change the slug of the heading
+    const toSlug = slugger();
+    const toCellSlug = slugger();
 
     const asLocation = (range: lsp.Range): lsp.Location => {
       return {
@@ -236,10 +271,12 @@ export class TableOfContents {
 
       } else if (isCodeBlock(token) && isExecutableLanguageBlock(token)) {
         const match = (token.data).match(/(?:#|\/\/|)\| label:\s+(.+)/);
-        const text = match ? match[1] : `(code cell)`
+        const text = match?.[1] ??
+          chunkHeaderLabel(getLine(document, token.range.start.line)) ??
+          `(code cell)`;
         toc.push({
           type: TocEntryType.CodeCell,
-          slug: toSlug(text),
+          slug: toCellSlug(text),
           text: text,
           level: lastLevel,
           line: token.range.start.line,
@@ -265,7 +302,9 @@ export class TableOfContents {
 
   public lookup(fragment: string): TocEntry | undefined {
     const slug = this.#slugifier.fromHeading(fragment);
-    return this.entries.find(entry => entry.slug.equals(slug));
+    const entries = this.entries.filter(entry => entry.slug.equals(slug));
+    // a heading wins over a code cell with the same slug
+    return entries.find(entry => entry.type !== TocEntryType.CodeCell) ?? entries[0];
   }
 }
 

@@ -12,7 +12,7 @@ import { Disposable } from 'core';
 import { translatePosition, areRangesEqual, modifyRange, rangeContains, getDocUri, Document, Parser } from 'quarto-core';
 import { LsConfiguration } from '../config';
 import { ILogger } from '../logging';
-import { MdTableOfContentsProvider, TocHeaderEntry, isTocHeaderEntry } from '../toc';
+import { MdTableOfContentsProvider, TableOfContents, TocHeaderEntry, isTocHeaderEntry } from '../toc';
 import { looksLikeMarkdownUri } from '../util/file';
 import { IWorkspace, statLinkToMarkdownFile } from '../workspace';
 import { MdWorkspaceInfoCache } from '../workspace-cache';
@@ -117,7 +117,7 @@ export class MdReferencesProvider extends Disposable {
 
     const header = toc.entries.find(entry => entry.line === position.line);
     if (isTocHeaderEntry(header)) {
-      return this.#getReferencesToHeader(document, header, token);
+      return this.#getReferencesToHeader(document, header, toc, token);
     } else {
       return this.#getReferencesToLinkAtPosition(document, position, token);
     }
@@ -139,7 +139,7 @@ export class MdReferencesProvider extends Disposable {
     return Array.from(this.#findLinksToFile(resource, allLinksInWorkspace, undefined));
   }
 
-  async #getReferencesToHeader(document: Document, header: TocHeaderEntry, token: CancellationToken): Promise<MdReference[]> {
+  async #getReferencesToHeader(document: Document, header: TocHeaderEntry, toc: TableOfContents, token: CancellationToken): Promise<MdReference[]> {
 
 
     const links = await this.#getAllLinksInWorkspace();
@@ -161,7 +161,7 @@ export class MdReferencesProvider extends Disposable {
     for (const link of links) {
       if (link.href.kind === HrefKind.Internal
         && looksLikeLinkToResource(this.#configuration, link.href, getDocUri(document))
-        && pandocSlugifier.fromHeading(link.href.fragment).value === header.slug.value
+        && toc.lookup(link.href.fragment) === header
       ) {
         references.push({
           kind: MdReferenceKind.Link,
@@ -255,7 +255,10 @@ export class MdReferencesProvider extends Disposable {
           continue;
         }
 
-        if (pandocSlugifier.fromHeading(link.href.fragment).equals(pandocSlugifier.fromHeading(sourceLink.href.fragment))) {
+        const isSameTarget = entry
+          ? toc.lookup(link.href.fragment) === entry
+          : pandocSlugifier.fromHeading(link.href.fragment).equals(pandocSlugifier.fromHeading(sourceLink.href.fragment));
+        if (isSameTarget) {
           const isTriggerLocation = sourceLink.source.resource.fsPath === link.source.resource.fsPath && areRangesEqual(sourceLink.source.hrefRange, link.source.hrefRange);
           references.push({
             kind: MdReferenceKind.Link,

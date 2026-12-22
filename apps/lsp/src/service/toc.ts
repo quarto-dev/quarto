@@ -23,6 +23,7 @@ import {
   isFrontMatter,
   isHeader,
   isCodeBlock,
+  kAttrIdentifier,
   getDocUri,
   getLine,
   Document,
@@ -45,6 +46,13 @@ export enum TocEntryType { Title, Header, CodeCell };
 export interface TocEntry {
   readonly type: TocEntryType;
   readonly slug: Slug;
+
+  /**
+   * Whether `slug` is an identifier from the document (`{#id}`), kept exactly
+   * as written, rather than one generated from the text.
+   */
+  readonly hasExplicitId?: boolean;
+
   readonly text: string;
   readonly level: number;
   readonly line: number;
@@ -183,6 +191,19 @@ export class TableOfContents {
       return slug;
     }
 
+    // an explicit identifier replaces the generated one. it's recorded so that
+    // later generated identifiers don't reuse it
+    const explicitSlug = (token: Token) => {
+      const id = token.attr?.[kAttrIdentifier];
+      if (!id) {
+        return undefined;
+      }
+      if (!existingSlugEntries.has(id)) {
+        existingSlugEntries.set(id, { count: 0 });
+      }
+      return new Slug(id);
+    }
+
     const asLocation = (range: lsp.Range): lsp.Location => {
       return {
         uri: docUri.toString(),
@@ -225,7 +246,8 @@ export class TableOfContents {
         const text = token.data.text;
 
         // slug
-        const slug = toSlug(text);
+        const explicitId = explicitSlug(token);
+        const slug = explicitId ?? toSlug(text);
 
         // line
         const line = token.range.start.line;
@@ -264,6 +286,7 @@ export class TableOfContents {
         const tocEntry: TocHeaderEntry = {
           type,
           slug,
+          hasExplicitId: explicitId !== undefined,
           text,
           level,
           line,
@@ -309,9 +332,14 @@ export class TableOfContents {
     this.#slugifier = slugifier;
   }
 
+  /**
+   * The entry that a link to `#fragment` goes to. Explicit identifiers have to
+   * match exactly, and generated ones also match the text they come from.
+   */
   public lookup(fragment: string): TocEntry | undefined {
     const slug = this.#slugifier.fromHeading(fragment);
-    return this.entries.find(entry => entry.slug.equals(slug));
+    return this.entries.find(entry => entry.slug.value === fragment)
+      ?? this.entries.find(entry => !entry.hasExplicitId && entry.slug.equals(slug));
   }
 }
 

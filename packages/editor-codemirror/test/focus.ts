@@ -11,6 +11,7 @@ import { DecorationSet, EditorView } from "prosemirror-view";
 import { EditorView as CodeMirrorView } from "@codemirror/view";
 import { DispatchEvent, ExtensionContext } from "editor";
 import { DOMEditorEvents } from "editor/src/api/events";
+import { FocusEvent } from "editor/src/api/event-types";
 import { Editor } from "editor/src/editor/editor";
 import { ExtensionManager } from "editor/src/editor/editor-extensions";
 import { codeMirrorExtension } from "../src/index";
@@ -57,11 +58,15 @@ function fixture(nested = false, empty = false) {
   const cm = CodeMirrorView.findFromDOM(host.querySelector(".cm-content") as HTMLElement)!;
   let outerFocus = 0;
   view.dom.addEventListener("focus", () => outerFocus++);
+  const focusedDocs: (typeof doc | undefined)[] = [];
+  const unsubscribeFocus = events.subscribe(FocusEvent, detail => focusedDocs.push(detail));
   // Exercise the actual public focus implementation without initializing Pandoc.
-  const focus = () => Editor.prototype.focus.call({ view, extensions } as unknown as Editor);
+  const focus = () => Editor.prototype.focus.call({ view, extensions,
+    emitEvent: events.emit.bind(events) } as unknown as Editor);
   return { view, cm, outside, focus, extensions, start: nested ? 16 : 15,
     outerFocus: () => outerFocus,
-    destroy: () => { view.destroy(); host.remove(); },
+    focusedDocs,
+    destroy: () => { unsubscribeFocus(); view.destroy(); host.remove(); },
   };
 }
 
@@ -95,6 +100,8 @@ async function run() {
       assert(f.cm.state.selection.main.anchor === anchor && f.cm.state.selection.main.head === head,
         `${name}: selection changed`);
       assert(f.outerFocus() === 0, `${name}: outer editor received focus during restoration`);
+      assert(f.focusedDocs.length === 2 && f.focusedDocs.every(doc => doc === f.view.state.doc),
+        `${name}: FocusEvent did not fire with the document on both focus calls`);
       results.push(`PASS ${name}`);
     } finally { f.destroy(); }
   }

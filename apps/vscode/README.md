@@ -1,4 +1,4 @@
-# quarto-vscode <a href="https://posit.co"><img src="https://cdn.jsdelivr.net/gh/posit-dev/supported-by-posit/img/badge.png" width="100" alt="Supported by Posit" align="right" /></a>
+# quarto-vscode
 
 A Visual Studio Code extension for the [Quarto](https://quarto.org) scientific and technical publishing system.
 
@@ -34,3 +34,5 @@ To use Quarto in VS Code, install both this extension and the [Quarto command li
 ## Getting Help
 
 If you have questions or need help with Quarto, you can check out the [Quarto discussion forum](https://github.com/orgs/quarto-dev/discussions). If you have a bug report or feature request for this extension, you can use its [GitHub repository](https://github.com/quarto-dev/quarto).
+
+<a href="https://opensource.posit.co"><img src="https://cdn.jsdelivr.net/gh/posit-dev/supported-by-posit/img/badge.png" width="100" alt="Supported by Posit" /></a>

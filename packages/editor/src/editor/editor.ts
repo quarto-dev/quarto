@@ -11,8 +11,6 @@ import { EditorState, Plugin, PluginKey, TextSelection, Transaction } from 'pros
 import { EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 
-import applyDevTools from "prosemirror-dev-tools";
-
 import { setTextSelection } from 'prosemirror-utils';
 
 import { qtWebEngineVersion } from 'core-browser';
@@ -130,7 +128,7 @@ import { realtimeSpellingPlugin, invalidateAllWords, invalidateWord, spellingCon
 
 import { PandocConverter, PandocLineWrapping } from '../pandoc/pandoc_converter';
 
-import { defaultEditorUIImages } from './editor-images';
+import { defaultEditorUIImages, editorUIWithDefaultImages } from './editor-images';
 import { editorMenus } from './editor-menus';
 import { editorSchema } from './editor-schema';
 
@@ -410,24 +408,9 @@ export class Editor  {
   
 
     // provide context defaults
-    const defaultImages = defaultEditorUIImages();
     context = {
       ...context,
-      ui: {
-        ...context.ui,
-        images: {
-          ...defaultImages,
-          ...context.ui.images,
-          omni_insert: {
-            ...defaultImages.omni_insert,
-            ...context.ui.images,
-          },
-          citations: {
-            ...defaultImages.citations,
-            ...context.ui.images,
-          },
-        },
-      },
+      ui: editorUIWithDefaultImages(context.ui),
     };
 
     // resolve the format
@@ -628,7 +611,7 @@ export class Editor  {
         // eat exceptions that might result from an invalid position
         try {
           setTextSelection(loc.pos)(tr);
-        } catch (e) {
+        } catch {
           // do-nothing, this error can happen and shouldn't result in 
           // a failure to setMarkdown
         }
@@ -903,8 +886,22 @@ export class Editor  {
     this.emitEvent(ResizeEvent);
   }
 
+  // prosemirror-dev-tools is a devDependency, and only development builds
+  // (`vite build --mode development`) bundle it
+  public devToolsAvailable() {
+    return import.meta.env.MODE === 'development';
+  }
+
   public enableDevTools() {
-    applyDevTools(this.view);
+    // test MODE inline (not via devToolsAvailable) so production builds
+    // can drop the import
+    if (import.meta.env.MODE !== 'development') {
+      console.warn('ProseMirror dev tools are only available in development builds');
+      return;
+    }
+    import('prosemirror-dev-tools')
+      .then(({ default: applyDevTools }) => applyDevTools(this.view))
+      .catch((error) => console.error('Unable to load ProseMirror dev tools', error));
   }
 
   public getMenus(): EditorMenus {
@@ -1189,20 +1186,24 @@ export class Editor  {
 
     // create the defautl inputRules plugin
     const plugin = inputRules({ rules: this.extensions.inputRules(this.schema) });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const handleTextInput = plugin.props.handleTextInput!.bind(plugin);
 
     // override to disable input rules as requested
     // https://github.com/ProseMirror/prosemirror-inputrules/commit/b4bf67623aa4c4c1e096c20aa649c0e63751f337
-    const customHandleTextInput = (view: EditorView, from: number, to: number, text: string) => {
+    const customHandleTextInput = (
+      view: EditorView,
+      from: number,
+      to: number,
+      text: string,
+      deflt: () => Transaction,
+    ) => {
       if (!markFilter(view.state)) {
         return false;
       }
-      return handleTextInput(view, from, to, text);
+      return handleTextInput(view, from, to, text, deflt);
     };
 
     
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     plugin.props.handleTextInput = customHandleTextInput;
     return plugin;
   }

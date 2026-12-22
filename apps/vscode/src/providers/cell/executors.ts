@@ -21,32 +21,41 @@ import {
 
 import { lines } from "core";
 
-import { cellOptionsForToken, kExecuteEval } from "./options";
+import { cellOptionsForToken, kExecuteEval, leadingOptionYaml } from "./options";
 
 import { CellExecutor, ExtensionHost } from "../../host";
-import { executableLanguages } from "../../host/executors";
+import { CellExecuteOptions } from "../../host/executors";
+import { MarkdownEngine } from "../../markdown/engine";
 import { isInlineOutputEnabled } from "../../host/positron";
 import { Position } from "vscode";
 import { Uri } from "vscode";
 
 
-export function hasExecutor(_host: ExtensionHost, language: string) {
-  return executableLanguages().includes(language);
+/**
+ * The languages whose cells can be run in `document`, which the host decides
+ * per document (e.g. in Positron, `{sql}` cells run except in a knitr one).
+ */
+export function documentExecutableLanguages(
+  host: ExtensionHost,
+  document: TextDocument,
+  engine: MarkdownEngine
+): ReadonlySet<string> {
+  return new Set(host.executableLanguages(false, document, engine));
 }
 
-export function blockHasExecutor(host: ExtensionHost, token?: Token): token is TokenMath | TokenCodeBlock {
+export function blockHasExecutor(languages: ReadonlySet<string>, token?: Token): token is TokenMath | TokenCodeBlock {
   if (token) {
     const language = languageNameFromBlock(token);
-    return isExecutableLanguageBlock(token) && hasExecutor(host, language);
+    return isExecutableLanguageBlock(token) && languages.has(language);
   } else {
     return false;
   }
 }
 
-export function blockIsExecutable(host: ExtensionHost, token?: Token): token is TokenMath | TokenCodeBlock {
+export function blockIsExecutable(languages: ReadonlySet<string>, token?: Token): token is TokenMath | TokenCodeBlock {
   if (token) {
     return (
-      blockHasExecutor(host, token) && cellOptionsForToken(token)[kExecuteEval] !== false
+      blockHasExecutor(languages, token) && cellOptionsForToken(token)[kExecuteEval] !== false
     );
   } else {
     return false;
@@ -59,27 +68,23 @@ export function cellMetadataForBlock(token: TokenMath | TokenCodeBlock): Record<
   return Object.keys(options).length > 0 ? options : undefined;
 }
 
+/**
+ * `code` without its leading cell option lines, written with the language's
+ * own comment characters (`#|` for python, `--|` for sql, ...).
+ */
+export function codeWithoutOptions(language: string, code: string): string {
+  const codeLines = lines(code);
+  const optionLineCount = leadingOptionYaml(language, codeLines).length;
+  return optionLineCount === 0 ? code : codeLines.slice(optionLineCount).join("\n");
+}
+
 // skip yaml options for execution
 export function codeWithoutOptionsFromBlock(token: TokenMath | TokenCodeBlock) {
   if (isExecutableLanguageBlock(token)) {
-    const language = languageNameFromBlock(token);
-    if (hasYamlHashOptions(language)) {
-      const blockLines = lines(codeForExecutableLanguageBlock(token));
-      const startCodePos = blockLines.findIndex(
-        (line) => !isYamlHashOption(line)
-      );
-      if (startCodePos !== -1) {
-        return blockLines.slice(startCodePos).join("\n");
-      } else {
-        return "";
-      }
-    } else {
-      return codeForExecutableLanguageBlock(token);
-    }
+    return codeWithoutOptions(languageNameFromBlock(token), codeForExecutableLanguageBlock(token));
   } else {
     return "";
   }
-
 }
 
 export async function executeInteractive(
@@ -87,7 +92,8 @@ export async function executeInteractive(
   blocks: string[],
   document: TextDocument,
   ranges?: Range[],
-  metadata?: Record<string, unknown>[]
+  metadata?: Record<string, unknown>[],
+  options?: CellExecuteOptions
 ): Promise<void> {
   // If inline output is enabled, the document has a URI, and the executor supports
   // inline execution, use that instead of the standard console execution
@@ -98,13 +104,19 @@ export async function executeInteractive(
     executor.executeInlineCells) {
     return await executor.executeInlineCells(document.uri, ranges, metadata);
   }
-  return await executor.execute(blocks, !document.isUntitled ? document.uri : undefined, metadata);
+  const cellRanges = options?.cellRanges ?? ranges;
+  return await executor.execute(
+    blocks,
+    !document.isUntitled ? document.uri : undefined,
+    metadata,
+    cellRanges ? { ...options, cellRanges } : options
+  );
 }
 
 
-export async function executeAtPositionInteractive(executor: CellExecutor, uri: Uri, position: Position) {
+export async function executeAtPositionInteractive(executor: CellExecutor, uri: Uri, position: Position, partOfCell?: Range) {
   if (executor?.executeAtPosition) {
-    return await executor.executeAtPosition(uri, position);
+    return await executor.executeAtPosition(uri, position, partOfCell);
   }
 }
 // attempt language aware execution of current selection (returns false
@@ -119,10 +131,3 @@ export async function executeSelectionInteractive(executor: CellExecutor) {
   }
 }
 
-function hasYamlHashOptions(language: string) {
-  return ["python", "r", "julia", "bash", "sh", "shell"];
-}
-
-function isYamlHashOption(line: string) {
-  return !!line.match(/^#\s*\| ?/);
-}

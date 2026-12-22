@@ -26,7 +26,14 @@ import {
 import {
   LanguageClient,
   LanguageClientOptions,
+  Middleware,
+  ProvideCompletionItemsSignature,
+  ProvideDefinitionSignature,
+  ProvideHoverSignature,
+  ProvideSignatureHelpSignature,
+  ProvideDocumentSymbolsSignature,
   ServerOptions,
+  State,
   TransportKind,
 } from "vscode-languageclient/node";
 
@@ -37,15 +44,6 @@ import {
   Position,
   TextDocument,
 } from "vscode";
-import {
-  Middleware,
-  ProvideCompletionItemsSignature,
-  ProvideDefinitionSignature,
-  ProvideHoverSignature,
-  ProvideSignatureHelpSignature,
-  ProvideDocumentSymbolsSignature,
-  State,
-} from "vscode-languageclient";
 import { MarkdownEngine } from "../markdown/engine";
 import {
   adjustedPosition,
@@ -68,7 +66,7 @@ import { LspInitializationOptions, QuartoContext } from "quarto-core";
 import { lspClientTransport } from "core-node";
 import { JsonRpcRequestTransport, sleep } from "core";
 import { extensionHost } from "../host";
-import { kHostCellFeaturesSetting, hostOwnsCellFeatures } from "../host/cell-features";
+import { kHostCellFeaturesSetting, hostOwnsCellFeatures, onDidChangeHostOwnedLanguages } from "../host/cell-features";
 import { hasChunkSymbols, nestCellSymbols, quartoCellSymbols } from "./cell-symbols";
 import semver from "semver";
 import { EmbeddedLanguage } from "../vdoc/languages";
@@ -173,22 +171,27 @@ export function activateLsp(
       extensionHost().registerHelpTopicProvider(engine),
     ];
   };
+  const reconcileHostProviders = () => {
+    if (hostOwnsCellFeatures()) {
+      hostProviders.forEach((d) => d.dispose());
+      hostProviders = [];
+    } else if (hostProviders.length === 0) {
+      registerHostProviders();
+    }
+  };
   if (!hostOwnsCellFeatures()) {
     registerHostProviders();
   }
   context.subscriptions.push(
     new Disposable(() => hostProviders.forEach((d) => d.dispose())),
     workspace.onDidChangeConfiguration((e) => {
-      if (!e.affectsConfiguration(kHostCellFeaturesSetting)) {
-        return;
+      if (e.affectsConfiguration(kHostCellFeaturesSetting)) {
+        reconcileHostProviders();
       }
-      if (hostOwnsCellFeatures()) {
-        hostProviders.forEach((d) => d.dispose());
-        hostProviders = [];
-      } else if (hostProviders.length === 0) {
-        registerHostProviders();
-      }
-    })
+    }),
+    // the host can stop (or start) owning any language without the setting
+    // changing, e.g. when its own feature flags change
+    onDidChangeHostOwnedLanguages(reconcileHostProviders)
   );
 
   // create client options
@@ -404,7 +407,7 @@ function embeddedCodeCompletionProvider(engine: MarkdownEngine) {
           language,
           document.uri
         );
-      } catch (error) {
+      } catch {
         return undefined;
       }
     } else {
@@ -464,7 +467,7 @@ function embeddedSignatureHelpProvider(engine: MarkdownEngine) {
       return await withVirtualDocUri(vdoc, document.uri, "signature", async (uri: Uri) => {
         try {
           return await getSignatureHelpHover(uri, vdoc.language, position, context.triggerCharacter);
-        } catch (error) {
+        } catch {
           return undefined;
         }
       });
@@ -538,7 +541,7 @@ function embeddedGoToDefinitionProvider(engine: MarkdownEngine) {
           } else {
             return definitions;
           }
-        } catch (error) {
+        } catch {
           return undefined;
         }
       });
@@ -553,7 +556,7 @@ function isWithinYamlComment(doc: TextDocument, pos: Position) {
   return !!line.match(/^\s*#\s*\| /);
 }
 
-const isDocumentSymbol = (a: Object): a is DocumentSymbol => {
+const isDocumentSymbol = (a: object): a is DocumentSymbol => {
   return ('range' in a && 'selectionRange' in a);
 };
 
@@ -658,8 +661,7 @@ async function enhanceSymbolsWithCodeCellContent(
         token
       );
       if (childResult === 'HadUndefined') {
-        hadUndefined = true;
-        symbol.children = symbol.children; // Keep existing children
+        hadUndefined = true; // keep the existing children
       } else {
         symbol.children = childResult;
       }
@@ -717,9 +719,13 @@ async function getCodeCellSymbols(
           (result as SymbolInformation[]).map<DocumentSymbol>(symbolInformationToDocumentSymbol);
 
         return unadjustSymbolRanges(documentSymbols, vdoc.language, cellRange.start.line);
-      } catch (error) { }
+      } catch {
+        // no symbols for this cell
+      }
     });
-  } catch (error) { }
+  } catch {
+    // no symbols for this document
+  }
 }
 
 /**

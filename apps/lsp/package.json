@@ -5,40 +5,38 @@
   "license": "MIT",
   "scripts": {
     "build": "tsc --noEmit && tsx build.ts",
-    "dev": "yarn run build dev",
+    "dev": "npm run build -- dev",
     "clean": "rm -rf .turbo && rm -rf node_modules && rm -rf dist",
-    "lint": "tsc --noEmit && TIMING=1 eslint \"src/**/*.ts*\"",
+    "lint": "tsc --noEmit && eslint src",
+    "test": "node --import tsx --test test/*.test.ts",
     "start": "node dist/lsp.js"
   },
   "dependencies": {
-    "@vscode/l10n": "^0.0.14",
+    "@vscode/l10n": "^0.0.18",
     "core": "*",
     "core-node": "*",
     "editor-server": "*",
     "editor-types": "*",
     "file-url": "^4.0.0",
-    "glob": "^13.0.6",
-    "js-yaml": "^4.1.0",
-    "node-html-parser": "^6.1.5",
-    "picomatch": "^2.3.1",
+    "glob": "^15.0.3",
+    "js-yaml": "^5.5.1",
+    "node-html-parser": "^9.0.17",
+    "picomatch": "^4.0.7",
     "quarto-core": "*",
     "quarto-utils": "*",
-    "uuid": "^8.3.2",
-    "vscode-languageserver": "^8.1.0",
-    "vscode-languageserver-textdocument": "^1.0.4",
-    "vscode-languageserver-types": "^3.17.3",
-    "vscode-uri": "^3.0.3"
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-textdocument": "^1.0.15",
+    "vscode-languageserver-types": "^3.18.6",
+    "vscode-uri": "^3.2.0"
   },
   "devDependencies": {
-    "@types/js-yaml": "^4.0.5",
-    "@types/node": "^22.15.0",
-    "@types/picomatch": "^2.3.0",
+    "@types/node": "^22.20.7",
+    "@types/picomatch": "^4.0.3",
     "build": "*",
-    "esbuild": "^0.16.7",
-    "eslint": "^7.32.0",
+    "eslint": "^10.16.0",
     "eslint-config-custom-server": "*",
     "tsconfig": "*",
-    "tsx": "^3.12.1",
-    "typescript": "^5.9.3"
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3"
   }
 }

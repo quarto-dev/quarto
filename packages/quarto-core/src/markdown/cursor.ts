@@ -30,8 +30,8 @@ export function mathRange(parser: Parser, doc: Document, pos: Position) {
     .getText(Range.create(pos.line, 0, pos.line + 1, 0))
     .trimEnd();
   return (
-    inlineMathRange(pos, line, kInlineMathPattern) ||
-    inlineMathRange(pos, line, kSingleLineDisplayMathPattern)
+    inlineMathRange(pos, line, kSingleLineDisplayMathPattern) ||
+    inlineMathRange(pos, line, kInlineMathPattern)
   );
 }
 
@@ -87,7 +87,7 @@ function isLatexCodeBlock(token: Token) {
 }
 
 const kInlineMathPattern = /\$([^ ].*?[^ ]?)\$/g;
-const kSingleLineDisplayMathPattern = /\$\$([^\n]+?)\$\$/;
+const kSingleLineDisplayMathPattern = /\$\$([^\n]+?)\$\$/g;
 
 function inlineMathRange(pos: Position, line: string, pattern: RegExp) {
   pattern.lastIndex = 0;

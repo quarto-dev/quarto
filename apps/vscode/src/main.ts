@@ -12,6 +12,7 @@ import { kQuartoDocSelector } from "./core/doc";
 import { activateLsp, deactivate as deactivateLsp } from "./lsp/client";
 import { activateEmbeddedDiagnostics, type EmbeddedDiagnosticsService } from "./providers/diagnostics";
 import { cellCommands } from "./providers/cell/commands";
+import { forgetLoadedParameters } from "./providers/cell/parameters";
 import { reflowCommands } from "./providers/cell/reflow";
 import { quartoCellExecuteCodeLensProvider } from "./providers/cell/codelens";
 import { activateQuartoAssistPanel } from "./providers/assist/panel";
@@ -28,7 +29,7 @@ import { activateZotero } from "./providers/zotero/zotero";
 import { extensionHost } from "./host";
 import { detectCellFeatureOwnership } from "./host/cell-features";
 import { setVdocTempFileLogger } from "./vdoc/vdoc-tempfile";
-import { isInlineOutputEnabled, kInlineOutputEnabledSetting, kInlineOutputEnabledSettingDeprecated } from "./host/positron";
+import { isInlineOutputEnabled, kInlineOutputEnabledSetting, kInlineOutputEnabledSettingDeprecated, resetHostedCellLanguages, trackRuntimeLanguages } from "./host/positron";
 import { initQuartoContext, getSourceDescription } from "quarto-core";
 import { configuredQuartoPath } from "./core/quarto";
 import { activateDenoConfig } from "./providers/deno-config";
@@ -38,7 +39,7 @@ import { insertCommands } from "./providers/insert";
 import { registerOutlineConfigListener, symbolsCommands } from "./providers/symbols";
 import { activateDiagram } from "./providers/diagram/diagram";
 import { activateCodeFormatting } from "./providers/format";
-import { activateOptionEnterProvider } from "./providers/option";
+import { activateContinueCellOptionsOnEnter } from "./providers/cell/options-enter";
 import { activateBackgroundHighlighter } from "./providers/background";
 import { activateYamlLinks } from "./providers/yaml-links";
 import { activateYamlFilepathCompletions } from "./providers/yaml-filepath-completions";
@@ -64,14 +65,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
   // create extension host
   const host = extensionHost(outputChannel);
 
+  // track the languages with a Positron runtime (a no-op elsewhere)
+  context.subscriptions.push(trackRuntimeLanguages(outputChannel));
+
   // does the host own language features for code cells?
-  await detectCellFeatureOwnership(outputChannel);
+  context.subscriptions.push(await detectCellFeatureOwnership(outputChannel));
 
   // create markdown engine
   const engine = new MarkdownEngine();
 
   // commands
   const commands = cellCommands(host, engine);
+  // a document's parameters cell runs again once the document is reopened
+  context.subscriptions.push(
+    vscode.workspace.onDidCloseTextDocument((document) => forgetLoadedParameters(document.uri))
+  );
 
   // get quarto context (some features conditional on it)
   // Create a logger function for verbose discovery output
@@ -116,8 +124,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
     // status bar
     activateStatusBar(quartoContext);
 
-    // lua types
-    await activateLuaTypes(context, quartoContext);
+    // lua types (not awaited: the workspace search can be slow, and the
+    // rest of activation does not depend on it)
+    activateLuaTypes(context, quartoContext).catch((error) => {
+      outputChannel.error(`Could not set up Lua types: ${error}`);
+    });
 
     // deno config
     activateDenoConfig(context, engine);
@@ -176,6 +187,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
   commands.push(...activateCodeFormatting(engine));
 
   commands.push(...reflowCommands(engine));
+  commands.push(...activateContinueCellOptionsOnEnter(context, engine));
+
+  // lets tests stub Positron's hosted cell languages command per test
+  if (context.extensionMode === vscode.ExtensionMode.Test) {
+    commands.push({ id: "quarto.test_resetHostedCellLanguages", execute: resetHostedCellLanguages });
+  }
 
   // provide code lens (conditionally in Positron based on inline output setting)
   const isPositron = tryAcquirePositronApi();
@@ -224,9 +241,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Quarto
 
   // provide file copy/drop handling
   activateCopyFiles(context);
-
-  // option enter handler
-  activateOptionEnterProvider(context, engine);
 
   // background highlighter
   activateBackgroundHighlighter(context, engine);

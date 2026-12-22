@@ -13,7 +13,7 @@ import { MarkdownEngine } from "../markdown/engine";
 import { isExecutableLanguageBlock, languageNameFromBlock } from "quarto-core";
 import { vscRange } from "../core/range";
 import { createThrottle } from "../core/throttle";
-import { langCommentChars, optionCommentPattern } from "./cell/comment-chars";
+import { langCommentChars, langOptionCommentPattern } from "./cell/comment-chars";
 
 export function activateBackgroundHighlighter(
   context: vscode.ExtensionContext,
@@ -301,7 +301,7 @@ const cellOptionsSeparatorDecoration = vscode.window.createTextEditorDecorationT
 
 // document lines of the leading run of cell option comments in a cell
 // (#| for python/r, //| for js, etc. -- the same pattern used by the
-// tmLanguage rules generated in ../../syntaxes/build-lang.js, with
+// tmLanguage rules generated in ../../syntaxes/build-lang.mjs, with
 // optional leading indentation allowed)
 //
 // note: block-comment languages (e.g. /*| ... */ for c and css) are not
@@ -316,7 +316,7 @@ function cellOptionLines(
     return [];
   }
   const pattern = new RegExp(
-    "^\\s*" + optionCommentPattern(commentChars[0]).source.replace(/^\^/, "")
+    "^\\s*" + langOptionCommentPattern(language).source.replace(/^\^/, "")
   );
   const lines: number[] = [];
   const lastLine = Math.min(blockRange.end.line, document.lineCount - 1);

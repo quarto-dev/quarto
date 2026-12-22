@@ -9,9 +9,9 @@
   "license": "MIT",
   "dependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint-config-prettier": "^10.1.8",
-    "globals": "^17.14.0",
-    "typescript-eslint": "^8.72.1"
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.75.0"
   },
   "peerDependencies": {
     "eslint": "^10.0.0"

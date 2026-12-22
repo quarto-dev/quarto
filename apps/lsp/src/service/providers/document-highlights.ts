@@ -107,18 +107,19 @@ export class MdDocumentHighlightProvider {
       return;
     }
 
-    const fragment = href.fragment.toLowerCase();
-
-    if (targetDoc.toString() === document.uri) {
-      const header = toc.lookup(fragment);
-      if (isTocHeaderEntry(header)) {
-        yield { range: header.headerLocation.range, kind: lsp.DocumentHighlightKind.Write };
-      }
+    // (the toc is only for links within this document)
+    const entry = targetDoc.toString() === document.uri ? toc.lookup(href.fragment) : undefined;
+    if (isTocHeaderEntry(entry)) {
+      yield { range: entry.headerLocation.range, kind: lsp.DocumentHighlightKind.Write };
     }
+
+    const isSameTarget = (fragment: string) => entry
+      ? toc.lookup(fragment) === entry
+      : fragment.toLowerCase() === href.fragment.toLowerCase();
 
     for (const link of links) {
       if (link.href.kind === HrefKind.Internal && looksLikeLinkToResource(this.#configuration, link.href, targetDoc)) {
-        if (link.source.fragmentRange && link.href.fragment.toLowerCase() === fragment) {
+        if (link.source.fragmentRange && isSameTarget(link.href.fragment)) {
           yield {
             range: modifyRange(link.source.fragmentRange, translatePosition(link.source.fragmentRange.start, { characterDelta: -1 })),
             kind: lsp.DocumentHighlightKind.Read,

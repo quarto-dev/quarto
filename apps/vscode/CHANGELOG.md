@@ -1,8 +1,33 @@
 # Changelog
 
-## 1.140.0 (Unreleased)
+## 1.142.0 (Unreleased)
 
+- Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).
+- Fixed the extension staying in "Activating..." forever in workspaces on a slow file system. Activation no longer waits for the extension to set up Lua types, which starts with a search of the workspace for Lua files (<https://github.com/quarto-dev/quarto/pull/1274>).
+- In the visual editor, code cells now follow the `editor.fontLigatures` setting. Previously ligatures were always off there (<https://github.com/quarto-dev/quarto/pull/1276>).
+- In documents rendered with knitr, the outline now shows code cell labels set in the chunk header, such as `{r my-label}` (<https://github.com/quarto-dev/quarto/pull/1272>).
+- Fixed the equation preview showing extra dollar signs for single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1277>).
+- Links to headings with an explicit identifier, such as `[see](#sec-intro)` for `## Introduction {#sec-intro}`, now work with go to definition, find references and `#` completions (<https://github.com/quarto-dev/quarto/pull/1279>).
 - The visual editor now shows changes made to its file outside it, such as by a script, `git checkout` or a coding agent, also while it has focus, unless it has edits of its own that are not yet written to the file. Previously it ignored them while it had focus, and its next edit wrote the old content back over them. A save that takes too long no longer leaves the latest typing out of the file (<https://github.com/quarto-dev/quarto/pull/1234>).
+
+## 1.141.0 (Release on 2026-12-10)
+
+- Improved code cell option block continuation handling after pressing enter (<https://github.com/quarto-dev/quarto/pull/1261>, <https://github.com/quarto-dev/quarto/pull/1262>).
+- `{Rcpp}` cells in knitr documents can now be run interactively. Like knitr, Quarto compiles a cell with `Rcpp::sourceCpp()` in R, so its exported functions become available to R cells. Only knitr runs `{Rcpp}` cells at render, so in other documents they can't be run interactively either. Run Line and Run Selection run the whole cell, since C++ can't run line by line. In Positron, **Run All**, **Run Above** and **Run Below** run `{Rcpp}` and `{r}` cells together. `//|` cell options such as `eval: false` are now recognized for these cells. In Positron with inline output on, `{Rcpp}` cells run inline in the document's R session in builds with <https://github.com/posit-dev/positron/pull/17563>, and in the R console otherwise (<https://github.com/quarto-dev/quarto/pull/1240>).
+- `{Rcpp}` cells are now highlighted as C++ in both the source and visual editors. In the source editor, R code in a `/*** R` block, which `Rcpp::sourceCpp()` runs after compiling, is highlighted as R (<https://github.com/quarto-dev/quarto/pull/1243>).
+- In Jupyter and knitr qmds, running a cell now first loads parameters if they have not been loaded yet, or if they were edited since last execution. Turn this off with the `quarto.cells.autoLoadParameters` setting. The new **Quarto: Load Parameters** command loads them on request (<https://github.com/quarto-dev/quarto/pull/1246>).
+- Added `registerPreviewLinkCustomHandler()` to the public API, so other extensions can handle links with a custom URI scheme, such as `command:`, when they are clicked in the Quarto preview. Links with a scheme that has no handler still open externally (<https://github.com/quarto-dev/quarto/pull/1260>).
+- Fixed Typst highlighting where a string containing `#` inside a `#context` block or a dotted function call such as `#cetz.canvas(...)` made the rest of the code block, or the rest of a `.typ` file, highlight as a string. `#context` and dotted function calls are now highlighted as code (<https://github.com/quarto-dev/quarto/issues/1263>).
+- Standalone `.typ` files are no longer highlighted with Quarto's bundled Typst grammar when a Typst extension such as Tinymist is installed. Quarto now uses its grammar only for Typst code blocks in Quarto documents (<https://github.com/quarto-dev/quarto/issues/1267>).
+
+
+## 1.140.0 (Release on 2026-11-30)
+
+- Fixed a bug where the visual editor could fail to load a document with `RangeError: Position N out of range` when the document contained an image wrapped in a link and ended with a link (<https://github.com/quarto-dev/quarto/pull/1228>).
+- In Positron with inline output off, cells in languages whose runtimes come from extensions, such as `{ggsql}` and `{sas}`, now run in the console with **Run Cell**, **Run Above**, **Run Next Cell** and the usual shortcuts (<https://github.com/quarto-dev/quarto/pull/1237>).
+- `{ggsql}` cells are now highlighted. Their cell options can be written with `--|`, as in `{sql}` cells, or with `#|`, which is what `quarto render` currently reads for `{ggsql}` cells (<https://github.com/quarto-dev/quarto/pull/1239>).
+- Running a cell no longer sends its cell option lines, in any language and with whatever comment characters it uses, for example `--|` in `{sql}` cells, `//|` in `{csharp}` cells and `*| ... ;` in `{sas}` cells. This now also applies when the cell is run from the visual editor. Previously only `#|` lines were left out, and only in the source editor (<https://github.com/quarto-dev/quarto/pull/1239>).
+- In Positron, `{sql}` cells now run in the ggsql console when an extension provides a ggsql runtime, except in documents rendered with knitr, which run `{sql}` cells against the R connection at render time. **Run All**, **Run Above** and **Run Below** run the cells that share a runtime together, so `{sql}` and `{ggsql}` cells run in one go. In Positron builds that support it, running a cell that can't be run with a command or keyboard shortcut shows Positron's explanation, for example that a `{sql}` cell needs the ggsql extension (<https://github.com/quarto-dev/quarto/pull/1239>).
 - Fixed a bug where hovering over any text after a citation on the same line showed that citation's reference. The hover now shows only over the `@` and the citation key (<https://github.com/quarto-dev/quarto/pull/1225>).
 - In the visual editor, code cells show completions and snippets automatically again while you type. Previously, they did not show when `editor.quickSuggestions` used its new default value, `offWhenInlineCompletions` (<https://github.com/quarto-dev/quarto/pull/1216>).
 - Fixed a bug where the language server could hang when hovering over text on a line that contains single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1212>).

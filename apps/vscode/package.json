@@ -11,7 +11,7 @@
     "pandoc",
     "quarto"
   ],
-  "version": "1.140.0",
+  "version": "1.142.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode"
@@ -117,6 +117,7 @@
           "meta.embedded.block.ruby": "ruby",
           "meta.embedded.block.php": "php",
           "meta.embedded.block.sql": "sql",
+          "meta.embedded.block.ggsql": "ggsql",
           "meta.embedded.block.vs_net": "vs_net",
           "meta.embedded.block.xml": "xml",
           "meta.embedded.block.xsl": "xsl",
@@ -160,8 +161,7 @@
         "path": "./languages/dot/syntaxes/dot.tmLanguage"
       },
       {
-        "language": "typst",
-        "scopeName": "source.typst",
+        "scopeName": "source.typst.quarto",
         "path": "./languages/typst/typst.tmLanguage.json"
       },
       {
@@ -363,6 +363,11 @@
         "category": "Quarto"
       },
       {
+        "command": "quarto.loadParameters",
+        "title": "Load Parameters",
+        "category": "Quarto"
+      },
+      {
         "command": "quarto.goToNextCell",
         "title": "Go to Next Cell",
         "category": "Quarto"
@@ -380,6 +385,11 @@
       {
         "command": "quarto.reflowCommentInCell",
         "title": "Reflow Comments in Cell",
+        "category": "Quarto"
+      },
+      {
+        "command": "quarto.continueCellOptionsOnEnter",
+        "title": "Continue Cell Options on Enter",
         "category": "Quarto"
       },
       {
@@ -508,6 +518,11 @@
         "key": "ctrl+shift+f4",
         "mac": "cmd+shift+f4",
         "when": "resourceScheme != untitled && editorLangId == quarto || resourceScheme != untitled && editorLangId == markdown"
+      },
+      {
+        "command": "quarto.continueCellOptionsOnEnter",
+        "key": "enter",
+        "when": "quarto.editor.cursorOnAnyCellOptionLine && editorTextFocus && editorLangId == quarto && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !codeActionMenuVisible"
       },
       {
         "command": "quarto.insertCodeCell",
@@ -797,6 +812,10 @@
           "when": "false"
         },
         {
+          "command": "quarto.continueCellOptionsOnEnter",
+          "when": "false"
+        },
+        {
           "command": "quarto.createProject"
         },
         {
@@ -879,6 +898,10 @@
         },
         {
           "command": "quarto.runAllCells",
+          "when": "editorLangId == quarto || activeCustomEditorId == 'quarto.visualEditor'"
+        },
+        {
+          "command": "quarto.loadParameters",
           "when": "editorLangId == quarto || activeCustomEditorId == 'quarto.visualEditor'"
         },
         {
@@ -1098,6 +1121,13 @@
           "default": true,
           "markdownDescription": "Use reticulate to execute Python cells within Knitr engine documents."
         },
+        "quarto.cells.autoLoadParameters": {
+          "order": 28,
+          "scope": "window",
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Load a document's parameters before running its cells, when they have not been loaded yet or have changed since. In Jupyter engine documents, this runs the cell tagged `parameters` (`#| tags: [parameters]`). In Knitr engine documents, this defines `params` from the `params` in the front matter before running R cells.\n\nIn Positron, the parameters are also loaded again after the session restarts. VS Code cannot tell when a Jupyter kernel or R session has restarted: run **Quarto: Load Parameters** to load them again."
+        },
         "quarto.mathjax.scale": {
           "order": 15,
           "scope": "window",
@@ -1246,14 +1276,14 @@
           "order": 33,
           "scope": "resource",
           "type": "boolean",
-          "default": "true",
+          "default": true,
           "markdownDescription": "Show line numbers in executable code cells"
         },
         "quarto.visualEditor.spelling": {
           "order": 40,
           "scope": "resource",
           "type": "boolean",
-          "default": "true",
+          "default": true,
           "markdownDescription": "Enable spell checking"
         },
         "quarto.visualEditor.spellingDictionary": {
@@ -1528,22 +1558,22 @@
     "test-positron": "npm run build-test && node ./scripts/run-positron-tests.mjs"
   },
   "dependencies": {
-    "axios": "^1.21.0",
+    "axios": "^1.22.0",
     "core": "*",
     "core-node": "*",
     "editor-core": "*",
     "editor-server": "*",
     "editor-types": "*",
-    "glob": "^14.0.3",
+    "glob": "^15.0.3",
     "highlight.js": "^11.12.0",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.5.1",
     "lodash.debounce": "^4.0.8",
     "lodash.throttle": "^4.1.1",
     "markdown-it": "^15.0.3",
     "markdown-it-highlightjs": "^4.3.0",
     "p-queue": "^10.0.0",
     "picomatch": "^4.0.7",
-    "@posit-dev/positron": "^0.2.13",
+    "@posit-dev/positron": "^0.2.15",
     "quarto-core": "*",
     "quarto-lsp": "*",
     "quarto-utils": "*",
@@ -1551,32 +1581,34 @@
     "quarto-vscode-markdownit": "*",
     "semver": "^7.8.6",
     "tmp": "^0.2.7",
-    "vscode-languageclient": "^11.0.0",
-    "vscode-languageserver-types": "^3.18.5",
+    "vscode-languageclient": "^12.0.0",
+    "vscode-languageserver-types": "^3.18.6",
     "vscode-uri": "^3.2.0"
   },
   "devDependencies": {
     "@types/lodash.debounce": "^4.0.9",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^22.20.5",
+    "@types/node": "^22.20.7",
     "@types/picomatch": "^4.0.3",
     "@types/semver": "^7.8.0",
     "@types/tmp": "^0.2.6",
     "@types/vscode": "1.101.0",
     "@posit-dev/positron-test-electron": "^0.0.3",
-    "@stylistic/eslint-plugin": "^5.10.0",
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^4.1.0",
+    "@vscode/vsce": "^4.1.1",
     "build": "*",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "eslint-config-custom-server": "*",
     "mocha": "^11.8.0",
-    "ovsx": "^1.3.0",
-    "plist": "^5.0.0",
+    "ovsx": "^1.4.0",
+    "plist": "^5.1.3",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "vscode-languageserver": "^11.0.0",
-    "vscode-languageserver-textdocument": "^1.0.15"
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-textdocument": "^1.0.15",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   }
 }

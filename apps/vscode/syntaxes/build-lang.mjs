@@ -10,7 +10,7 @@ import { build } from "plist";
 import {
   kLangCommentChars,
   langCommentChars,
-  optionCommentPattern,
+  langOptionCommentPattern,
 } from "../src/providers/cell/comment-chars";
 
 const languages = [
@@ -145,6 +145,14 @@ const languages = [
     identifiers: ["sql", "ddl", "dml"],
     source: "source.sql",
   },
+  // source.ggsql is contributed by the separate ggsql extension; without it
+  // the include finds nothing and the cell body stays plain
+  {
+    name: "ggsql",
+    language: "ggsql",
+    identifiers: ["ggsql"],
+    source: "source.ggsql",
+  },
   {
     name: "vs_net",
     language: "vs_net",
@@ -201,9 +209,21 @@ const languages = [
   {
     name: "cpp",
     language: "cpp",
-    identifiers: ["cpp", "c\\+\\+", "cxx"],
+    identifiers: ["cpp", "c\\+\\+", "cxx", "rcpp"],
     source: "source.cpp",
     additionalContentName: ["source.cpp"],
+    // R code in a /*** R ... */ comment, which Rcpp::sourceCpp() runs after
+    // compiling the code (knitr compiles Rcpp and cpp cells with it). The
+    // delimiters are the ones sourceCpp() looks for
+    bodyPatterns: String.raw`- begin: (?:^|\G)\s*(/\*{3,}\s*[rR])\s*$
+  end: (?:^|\G)\s*(\*+/)
+  beginCaptures:
+    '1': {name: 'comment.block.cpp punctuation.definition.comment.begin.cpp'}
+  endCaptures:
+    '1': {name: 'comment.block.cpp punctuation.definition.comment.end.cpp'}
+  contentName: meta.embedded.block.r source.r
+  patterns:
+    - {include: 'source.r'}`,
   },
   {
     name: "diff",
@@ -398,7 +418,10 @@ const languages = [
     name: "typst",
     language: "typst",
     identifiers: ["typ", "typst"],
-    source: "source.typst",
+    // Not `source.typst`: VS Code keeps one grammar per scope name, so
+    // registering that name would replace the grammar of Typst extensions
+    // such as Tinymist in `.typ` files too.
+    source: "source.typst.quarto",
   },
   {
     name: "csharp",
@@ -472,7 +495,8 @@ const fencedCodeBlockDefinition = (
   identifiers,
   sourceScope,
   language,
-  additionalContentName
+  additionalContentName,
+  bodyPatterns
 ) => {
   if (!Array.isArray(sourceScope)) {
     sourceScope = [sourceScope];
@@ -480,9 +504,12 @@ const fencedCodeBlockDefinition = (
 
   language = language || name;
 
-  const scopes = sourceScope
-    .map((scope) => `- { include: '${scope}' }`)
-    .join("\n");
+  // patterns that take precedence over the language grammar in the cell
+  // body, followed by the language grammar itself
+  const scopes = [
+    ...(bodyPatterns ? [bodyPatterns] : []),
+    ...sourceScope.map((scope) => `- { include: '${scope}' }`),
+  ].join("\n");
 
   let contentName = `meta.embedded.block.${language}`;
   if (additionalContentName) {
@@ -495,16 +522,15 @@ const fencedCodeBlockDefinition = (
   // markers in the body of a cell stay ordinary comments. block-comment
   // languages (e.g. /*| ... */ for c and css) are not supported: their
   // closing delimiter would end up inside the yaml
-  const commentChars = langCommentChars(
-    name in kLangCommentChars ? name : language
-  );
+  const commentLanguage = name in kLangCommentChars ? name : language;
+  const commentChars = langCommentChars(commentLanguage);
   let contentPatterns;
   if (commentChars.length > 1) {
     contentPatterns = indent(4, scopes);
   } else {
     // the runtime option pattern, sans its ^ anchor (the grammar allows
     // leading indentation, and also reuses the marker inside a lookahead)
-    const marker = optionCommentPattern(commentChars[0]).source.replace(
+    const marker = langOptionCommentPattern(commentLanguage).source.replace(
       /^\^/,
       ""
     );
@@ -567,7 +593,8 @@ const fencedCodeBlockDefinitions = () =>
         language.identifiers,
         language.source,
         language.language,
-        language.additionalContentName
+        language.additionalContentName,
+        language.bodyPatterns
       )
     )
     .join("\n");

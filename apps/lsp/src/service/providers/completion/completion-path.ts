@@ -332,8 +332,8 @@ export class MdPathCompletionProvider {
   }
 
   #createHeaderCompletion(entry: TocEntry, insertionRange: lsp.Range, replacementRange: lsp.Range, filePath = ''): lsp.CompletionItem {
-    const label = '#' + decodeURIComponent(entry.slug.value);
-    const newText = filePath + '#' + decodeURIComponent(entry.slug.value);
+    const label = '#' + entry.slug.value;
+    const newText = filePath + label;
     return {
       kind: lsp.CompletionItemKind.Reference,
       label,

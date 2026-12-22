@@ -23,10 +23,13 @@ import {
   isFrontMatter,
   isHeader,
   isCodeBlock,
+  kAttrIdentifier,
   getDocUri,
   getLine,
   Document,
   Parser,
+  documentFrontMatter,
+  usesKnitr,
 
 } from 'quarto-core';
 
@@ -36,11 +39,20 @@ import { pandocSlugifier, ISlugifier, Slug } from './slugify';
 import { IWorkspace } from './workspace';
 import { MdDocumentInfoCache } from './workspace-cache';
 
+const kUnlabelledCodeCell = '(code cell)';
+
 export enum TocEntryType { Title, Header, CodeCell };
 
 export interface TocEntry {
   readonly type: TocEntryType;
   readonly slug: Slug;
+
+  /**
+   * Whether `slug` is an identifier from the document (`{#id}`), kept exactly
+   * as written, rather than one generated from the text.
+   */
+  readonly hasExplicitId?: boolean;
+
   readonly text: string;
   readonly level: number;
   readonly line: number;
@@ -97,6 +109,37 @@ export function isTocHeaderEntry(entry?: TocEntry): entry is TocHeaderEntry {
     'headerTextLocation' in entry;
 }
 
+/**
+ * The label in the header line of an R Markdown style code chunk, such as
+ * `{r label, echo=FALSE}` or `{r, label="label"}`.
+ *
+ * As in knitr, the label is the first chunk option if it has no name, and
+ * otherwise the `label` option. The options are R code, which this matches with
+ * patterns rather than parses, so it only finds a `label` option in quotes, and
+ * can take one from inside the value of another option.
+ */
+function chunkHeaderLabel(line: string): string | undefined {
+  // options follow the engine after a space or comma. (the patterns here
+  // avoid overlapping repetitions, which would backtrack quadratically on
+  // long malformed lines)
+  const header = line.match(/^[\t >]*`{3,}\s*\{[a-zA-Z0-9_-]+(?:[\s,](.*))?\}\s*$/);
+  if (!header?.[1]) {
+    return undefined;
+  }
+  const options = header[1].replace(/^[\s,]+/, "");
+
+  // first option without a name, quoted or not
+  const first = options.match(/^(?:(["'])(.*?)\1\s*|([^,="']+))(?:,|$)/);
+  const label = (first?.[2] ?? first?.[3])?.trim();
+  if (label) {
+    return label;
+  }
+
+  // the label option
+  const option = options.match(/(?:^|[\s,])label\s*=\s*(["'])(.*?)\1/);
+  return option?.[2].trim() || undefined;
+}
+
 export class TableOfContents {
 
   public static async create(parser: Parser, document: Document, token: CancellationToken): Promise<TableOfContents> {
@@ -148,6 +191,19 @@ export class TableOfContents {
       return slug;
     }
 
+    // an explicit identifier replaces the generated one. it's recorded so that
+    // later generated identifiers don't reuse it
+    const explicitSlug = (token: Token) => {
+      const id = token.attr?.[kAttrIdentifier];
+      if (!id) {
+        return undefined;
+      }
+      if (!existingSlugEntries.has(id)) {
+        existingSlugEntries.set(id, { count: 0 });
+      }
+      return new Slug(id);
+    }
+
     const asLocation = (range: lsp.Range): lsp.Location => {
       return {
         uri: docUri.toString(),
@@ -158,6 +214,11 @@ export class TableOfContents {
     const maxHeadingLevel = tokens.reduce((max: number, token: Token) => {
       return (isHeader(token) && token.data.level < max) ? token.data.level : max;
     }, 2);
+
+    // labels in chunk headers only have a meaning when knitr renders the
+    // document. (quarto renders .Rmd files with knitr whatever is in them)
+    const isKnitr = /\.(?:rmd|rmarkdown)$/i.test(docUri.path) ||
+      usesKnitr(documentFrontMatter(parser, document), () => tokens);
 
     let lastLevel = 2;
 
@@ -185,7 +246,8 @@ export class TableOfContents {
         const text = token.data.text;
 
         // slug
-        const slug = toSlug(text);
+        const explicitId = explicitSlug(token);
+        const slug = explicitId ?? toSlug(text);
 
         // line
         const line = token.range.start.line;
@@ -224,6 +286,7 @@ export class TableOfContents {
         const tocEntry: TocHeaderEntry = {
           type,
           slug,
+          hasExplicitId: explicitId !== undefined,
           text,
           level,
           line,
@@ -236,11 +299,17 @@ export class TableOfContents {
 
       } else if (isCodeBlock(token) && isExecutableLanguageBlock(token)) {
         const match = (token.data).match(/(?:#|\/\/|)\| label:\s+(.+)/);
-        const text = match ? match[1] : `(code cell)`
+        const label = match ? match[1] : undefined;
+        const headerLabel = isKnitr
+          ? chunkHeaderLabel(getLine(document, token.range.start.line))
+          : undefined;
         toc.push({
           type: TocEntryType.CodeCell,
-          slug: toSlug(text),
-          text: text,
+          // a header label names the cell but is not a link target, as knitr
+          // writes no anchor for a plain chunk label (only for `fig-` and
+          // `tbl-` labels)
+          slug: toSlug(label ?? kUnlabelledCodeCell),
+          text: label ?? headerLabel ?? kUnlabelledCodeCell,
           level: lastLevel,
           line: token.range.start.line,
           sectionLocation: asLocation(token.range),
@@ -263,9 +332,14 @@ export class TableOfContents {
     this.#slugifier = slugifier;
   }
 
+  /**
+   * The entry that a link to `#fragment` goes to. Explicit identifiers have to
+   * match exactly, and generated ones also match the text they come from.
+   */
   public lookup(fragment: string): TocEntry | undefined {
     const slug = this.#slugifier.fromHeading(fragment);
-    return this.entries.find(entry => entry.slug.equals(slug));
+    return this.entries.find(entry => entry.slug.value === fragment)
+      ?? this.entries.find(entry => !entry.hasExplicitId && entry.slug.equals(slug));
   }
 }
 

@@ -34,9 +34,11 @@ suite("Quarto basics", function () {
 
   roundtripSnapshotTest('valid-basics.qmd');
 
-  roundtripSnapshotTest('valid-basics-2.qmd');
+  // The Pandoc in pre-release Quarto writes multi-line display math on one line.
+  // Unskip these when https://github.com/quarto-dev/quarto-cli/issues/15396 is resolved.
+  roundtripSnapshotTest('valid-basics-2.qmd', { skipOnPreRelease: true });
 
-  roundtripSnapshotTest('valid-nesting.qmd');
+  roundtripSnapshotTest('valid-nesting.qmd', { skipOnPreRelease: true });
 
   roundtripSnapshotTest('invalid.qmd');
 
@@ -73,11 +75,17 @@ suite("Quarto basics", function () {
  * Useful for capturing the behaviour of roundtripping at a point in time and testing against that.
  *
  * @param filename A .qmd file in the examples folder to snapshot test
+ * @param options.skipOnPreRelease Skip the test when CI runs it against pre-release Quarto
  */
-function roundtripSnapshotTest(filename: string) {
+function roundtripSnapshotTest(filename: string, options: { skipOnPreRelease?: boolean } = {}) {
   const snapshotFileName = `roundtripped-${filename}`;
 
   test(`Roundtripped ${filename} matches snapshot`, async function () {
+    // CI sets QUARTO_CHANNEL (see .github/workflows/test.yaml)
+    if (options.skipOnPreRelease && process.env.QUARTO_CHANNEL === "pre-release") {
+      this.skip();
+    }
+
     this.timeout(ROUNDTRIP_TIMEOUT);
 
     const { doc } = await openAndShowExamplesOutTextDocument(filename);

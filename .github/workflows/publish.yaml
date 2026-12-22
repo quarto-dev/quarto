@@ -21,6 +21,10 @@ jobs:
   publish-vscode-marketplace:
     needs: package
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # OIDC trusted publishing to the Visual Studio Marketplace
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,9 +40,8 @@ jobs:
       - name: Publish to Visual Studio Marketplace
         working-directory: apps/vscode
         env:
-          VSCE_PAT: ${{ secrets.VS_MARKETPLACE_TOKEN }}
           EXTENSION_FILE: ${{ github.workspace }}/dist/${{ needs.package.outputs.vsix-name }}
-        run: npx --no vsce publish --packagePath "$EXTENSION_FILE" --skip-duplicate
+        run: npx --no vsce publish --oidc --packagePath "$EXTENSION_FILE" --skip-duplicate
 
   publish-open-vsx:
     needs: package

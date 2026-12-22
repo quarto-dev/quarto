@@ -5,6 +5,7 @@
 - Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).
 - Fixed the extension staying in "Activating..." forever in workspaces on a slow file system. Activation no longer waits for the extension to set up Lua types, which starts with a search of the workspace for Lua files (<https://github.com/quarto-dev/quarto/pull/1274>).
 - In the visual editor, code cells now follow the `editor.fontLigatures` setting. Previously ligatures were always off there (<https://github.com/quarto-dev/quarto/pull/1276>).
+- In documents rendered with knitr, the outline now shows code cell labels set in the chunk header, such as `{r my-label}` (<https://github.com/quarto-dev/quarto/pull/1272>).
 
 ## 1.141.0 (Release on 2026-12-10)
 

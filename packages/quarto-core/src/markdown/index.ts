@@ -7,6 +7,7 @@
 export * from './token'
 export * from './parser'
 export * from './language'
+export * from './knitr'
 export * from './yaml';
 export * from './cursor'
 export * from './parsers'

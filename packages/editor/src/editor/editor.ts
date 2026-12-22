@@ -813,7 +813,14 @@ export class Editor  {
   }
 
   public focus() {
-    this.view.focus();
+    // Focusing the outer contenteditable first can reset an embedded editor's
+    // DOM selection before it regains focus.
+    if (this.extensions.focus(this.view)) {
+      // The DOM focus handler of the outer editor does not run in this case.
+      this.emitEvent(FocusEvent, this.view.state.doc);
+    } else {
+      this.view.focus();
+    }
   }
 
   public hasFocus() {

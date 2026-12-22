@@ -13,3 +13,11 @@
   bottom: 0;
   overflow: hidden;
 }
+
+/* Code cells follow editor.fontLigatures, as the source editor does. ProseMirror's
+   stylesheet turns ligatures off for the whole document, code cells included. VS Code
+   sets the variable from the setting and updates it when the setting changes. */
+.ProseMirror .cm-content {
+  font-variant-ligatures: normal;
+  font-feature-settings: var(--vscode-editor-font-feature-settings, "liga" 0, "calt" 0);
+}

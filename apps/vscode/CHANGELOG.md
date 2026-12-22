@@ -3,6 +3,7 @@
 ## 1.142.0 (Unreleased)
 
 - Fixed the extension staying in "Activating..." forever in workspaces on a slow file system. Activation no longer waits for the extension to set up Lua types, which starts with a search of the workspace for Lua files (<https://github.com/quarto-dev/quarto/pull/1274>).
+- In the visual editor, code cells now follow the `editor.fontLigatures` setting. Previously ligatures were always off there (<https://github.com/quarto-dev/quarto/pull/1276>).
 - The outline now shows the labels of code cells that set them in the chunk header, such as `{r my-label}` or `{r, label="my-label"}`. Before, only labels set with `#| label:` were shown, and other cells appeared as `(code cell)`. A code cell labelled like a heading, such as `{r setup}` before `# Setup`, no longer changes the heading's link target, so links to `#setup` still go to the heading (<https://github.com/quarto-dev/quarto/issues/686>).
 
 ## 1.141.0 (Release on 2026-12-10)

@@ -106,6 +106,45 @@ type SvgOption = {
   scale?: number;
 };
 
+const kInlineCodePattern = /(?<!`)`(?:\{[\w-]+\}|r)\s+([^`]+)`(?!`)/g;
+
+const kTexEscapes: Record<string, string> = {
+  "\\": "{\\backslash}",
+  "^": "{\\wedge}",
+  "~": "{\\sim}",
+  "'": "\\text{'}",
+  " ": "\\ ",
+};
+
+function replaceInlineCode(tex: string) {
+  return tex.replace(kInlineCodePattern, (_match, code: string, offset: number) => {
+    const escaped = code
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/[\\^~' _#$%&{}]/g, char => kTexEscapes[char] ?? `\\${char}`);
+    const placeholder = `\\mathtt{${escaped}}`;
+    return isTextMode(tex.slice(0, offset).replace(kInlineCodePattern, "")) ? `$${placeholder}$` : `{${placeholder}}`;
+  });
+}
+
+const kTexTextCommand = /^\\(text(rm|sf|tt|bf|it|normal|up)?|mbox|hbox|(short)?intertext)$/;
+
+function isTextMode(precedingTex: string) {
+  const modes = [false];
+  let textArgumentNext = false;
+  for (const [token] of precedingTex.matchAll(/\\[a-zA-Z]+|\\.|[{}$]/g)) {
+    if (token === "{") {
+      modes.push(textArgumentNext || modes[modes.length - 1]);
+    } else if (token === "}" && modes.length > 1) {
+      modes.pop();
+    } else if (token === "$") {
+      modes[modes.length - 1] = !modes[modes.length - 1];
+    }
+    textArgumentNext = kTexTextCommand.test(token);
+  }
+  return modes[modes.length - 1];
+}
+
 export function mathjaxTypeset(tex: string, options: MathjaxTypesetOptions, docText?: string): MathjaxTypesetResult {
   
   // if docText is specified then first define any commands found therin
@@ -118,6 +157,8 @@ export function mathjaxTypeset(tex: string, options: MathjaxTypesetOptions, docT
   
   // remove crossref if necessary
   tex = tex.replace(/\$\$\s+\{#eq[\w-]+\}\s*$/, "");
+
+  tex = replaceInlineCode(tex);
 
   const typesetOpts = {
     scale: options.scale,

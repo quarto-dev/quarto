@@ -10,7 +10,7 @@ import semver from "semver";
 import { TextDocument } from "vscode";
 import { MarkdownEngine } from "../markdown/engine";
 import { documentFrontMatter } from "../markdown/document";
-import { isExecutableLanguageBlockOf } from "quarto-core";
+import { isExecutableLanguageBlockOf, usesKnitr } from "quarto-core";
 import { workspace } from "vscode";
 import { JupyterKernelspec } from "core";
 import { Position } from "vscode";
@@ -292,30 +292,7 @@ export function isKnitrDocument(
   document: TextDocument,
   engine: MarkdownEngine
 ) {
-  // check for explicit declarations of various kinds
-  const frontMatter = documentFrontMatter(engine, document);
-
-  // engine option
-  const engineOption = frontMatter["engine"];
-  if (engineOption === "knitr") {
-    return true;
-  } else if (engineOption !== undefined) {
-    return false;
-  }
-
-  // knitr options
-  if (frontMatter["knitr"] !== undefined) {
-    return true;
-  }
-
-  // jupyter options
-  if (frontMatter["jupyter"] !== undefined) {
-    return false;
-  }
-
-  // if there are R language blocks then this is knitr
-  const tokens = engine.parse(document);
-  return !!tokens.find(isExecutableLanguageBlockOf("r"));
+  return usesKnitr(documentFrontMatter(engine, document), () => engine.parse(document));
 }
 
 export function pythonWithReticulate(code: string) {

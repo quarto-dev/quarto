@@ -21,7 +21,7 @@ import {
 } from "../host/positron";
 import { TestLogOutputChannel } from "./fixtures/test-log-output-channel";
 import { cellOptions } from "../providers/cell/options";
-import { rcppWithSourceCpp } from "../host/executors";
+import { isKnitrDocument, rcppWithSourceCpp } from "../host/executors";
 import { extensionHost } from "../host";
 
 suite("Code sent for execution", function () {
@@ -342,6 +342,32 @@ suite("Cells the host explains it cannot run", function () {
     } finally {
       stub.dispose();
     }
+  });
+});
+
+suite("Knitr documents", function () {
+  const engine = new MarkdownEngine();
+  const rCell = "```{r}\n1 + 1\n```\n";
+  const pythonCell = "```{python}\n1 + 1\n```\n";
+
+  async function isKnitr(content: string, language = "quarto") {
+    return isKnitrDocument(await vscode.workspace.openTextDocument({ language, content }), engine);
+  }
+
+  test("are those whose front matter chooses knitr", async function () {
+    assert.strictEqual(await isKnitr(`---\nengine: knitr\n---\n\n${pythonCell}`), true);
+    assert.strictEqual(await isKnitr(`---\nknitr: true\n---\n\n${pythonCell}`), true);
+  });
+
+  test("are not those whose front matter chooses another engine", async function () {
+    assert.strictEqual(await isKnitr(`---\nengine: jupyter\n---\n\n${rCell}`), false);
+    assert.strictEqual(await isKnitr(`---\njupyter: ir\n---\n\n${rCell}`), false);
+  });
+
+  test("are otherwise those with R cells", async function () {
+    assert.strictEqual(await isKnitr(`${pythonCell}\n${rCell}`), true);
+    assert.strictEqual(await isKnitr(pythonCell), false);
+    assert.strictEqual(await isKnitr("Text\n"), false);
   });
 });
 

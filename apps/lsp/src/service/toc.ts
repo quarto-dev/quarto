@@ -27,6 +27,8 @@ import {
   getLine,
   Document,
   Parser,
+  documentFrontMatter,
+  usesKnitr,
 
 } from 'quarto-core';
 
@@ -35,6 +37,8 @@ import { pandocSlugifier, ISlugifier, Slug } from './slugify';
 
 import { IWorkspace } from './workspace';
 import { MdDocumentInfoCache } from './workspace-cache';
+
+const kUnlabelledCodeCell = '(code cell)';
 
 export enum TocEntryType { Title, Header, CodeCell };
 
@@ -102,13 +106,15 @@ export function isTocHeaderEntry(entry?: TocEntry): entry is TocHeaderEntry {
  * `{r label, echo=FALSE}` or `{r, label="label"}`.
  *
  * As in knitr, the label is the first chunk option if it has no name, and
- * otherwise the `label` option.
+ * otherwise the `label` option. The options are R code, which this matches with
+ * patterns rather than parses, so it only finds a `label` option in quotes, and
+ * can take one from inside the value of another option.
  */
 function chunkHeaderLabel(line: string): string | undefined {
   // options follow the engine after a space or comma. (the patterns here
   // avoid overlapping repetitions, which would backtrack quadratically on
   // long malformed lines)
-  const header = line.match(/^[\t >]*(?:`{3,}|~{3,})\s*\{[a-zA-Z0-9_-]+(?:[\s,](.*))?\}\s*$/);
+  const header = line.match(/^[\t >]*`{3,}\s*\{[a-zA-Z0-9_-]+(?:[\s,](.*))?\}\s*$/);
   if (!header?.[1]) {
     return undefined;
   }
@@ -163,25 +169,19 @@ export class TableOfContents {
     const isWithinIgnoredRange = isWithinRange(tokens, token => isCallout(token) || isTheorem(token) || isProof(token));
     const isWithinTabset = isWithinRange(tokens, isTabset);
 
-    const slugger = () => {
-      const existingSlugEntries = new Map<string, { count: number }>();
-      return (text: string) => {
-        let slug = pandocSlugifier.fromHeading(text);
-        const existingSlugEntry = existingSlugEntries.get(slug.value);
-        if (existingSlugEntry) {
-          ++existingSlugEntry.count;
-          slug = pandocSlugifier.fromHeading(slug.value + '-' + existingSlugEntry.count);
-        } else {
-          existingSlugEntries.set(slug.value, { count: 0 });
-        }
-        return slug;
-      };
-    };
+    const existingSlugEntries = new Map<string, { count: number }>();
 
-    // code cells are numbered apart from headings, so that a cell labelled
-    // like a heading does not change the slug of the heading
-    const toSlug = slugger();
-    const toCellSlug = slugger();
+    const toSlug = (text: string) => {
+      let slug = pandocSlugifier.fromHeading(text);
+      const existingSlugEntry = existingSlugEntries.get(slug.value);
+      if (existingSlugEntry) {
+        ++existingSlugEntry.count;
+        slug = pandocSlugifier.fromHeading(slug.value + '-' + existingSlugEntry.count);
+      } else {
+        existingSlugEntries.set(slug.value, { count: 0 });
+      }
+      return slug;
+    }
 
     const asLocation = (range: lsp.Range): lsp.Location => {
       return {
@@ -193,6 +193,11 @@ export class TableOfContents {
     const maxHeadingLevel = tokens.reduce((max: number, token: Token) => {
       return (isHeader(token) && token.data.level < max) ? token.data.level : max;
     }, 2);
+
+    // labels in chunk headers only have a meaning when knitr renders the
+    // document. (quarto renders .Rmd files with knitr whatever is in them)
+    const isKnitr = /\.(?:rmd|rmarkdown)$/i.test(docUri.path) ||
+      usesKnitr(documentFrontMatter(parser, document), () => tokens);
 
     let lastLevel = 2;
 
@@ -271,13 +276,17 @@ export class TableOfContents {
 
       } else if (isCodeBlock(token) && isExecutableLanguageBlock(token)) {
         const match = (token.data).match(/(?:#|\/\/|)\| label:\s+(.+)/);
-        const text = match?.[1] ??
-          chunkHeaderLabel(getLine(document, token.range.start.line)) ??
-          `(code cell)`;
+        const label = match ? match[1] : undefined;
+        const headerLabel = isKnitr
+          ? chunkHeaderLabel(getLine(document, token.range.start.line))
+          : undefined;
         toc.push({
           type: TocEntryType.CodeCell,
-          slug: toCellSlug(text),
-          text: text,
+          // a header label names the cell but is not a link target, as knitr
+          // writes no anchor for a plain chunk label (only for `fig-` and
+          // `tbl-` labels)
+          slug: toSlug(label ?? kUnlabelledCodeCell),
+          text: label ?? headerLabel ?? kUnlabelledCodeCell,
           level: lastLevel,
           line: token.range.start.line,
           sectionLocation: asLocation(token.range),
@@ -302,9 +311,7 @@ export class TableOfContents {
 
   public lookup(fragment: string): TocEntry | undefined {
     const slug = this.#slugifier.fromHeading(fragment);
-    const entries = this.entries.filter(entry => entry.slug.equals(slug));
-    // a heading wins over a code cell with the same slug
-    return entries.find(entry => entry.type !== TocEntryType.CodeCell) ?? entries[0];
+    return this.entries.find(entry => entry.slug.equals(slug));
   }
 }
 

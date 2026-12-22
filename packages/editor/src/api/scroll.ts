@@ -4,6 +4,7 @@
  * Copyright (C) 2022-2026 by Posit Software, PBC
  */
 
+import { Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { findDomRefAtPos, findParentNodeOfTypeClosestToPos } from 'prosemirror-utils';
 
@@ -64,4 +65,21 @@ export const kPmScrollContainer = 'pm-scroll-container';
 
 export function editorScrollContainer(container: HTMLElement) : HTMLElement {
   return (container.closest(`.${kPmScrollContainer}`)|| container) as HTMLElement;
+}
+
+// dispatch a transaction and keep the cursor (or if it's out of sight, the text at the top) at its place on
+// the screen. the browser's scroll anchoring can't do this if the transaction changes the doc in several
+// places, because prosemirror then reuses the elements of some blocks for other blocks.
+export function dispatchWithoutScrolling(view: EditorView, tr: Transaction) {
+  const body = view.nodeDOM(editingRootNode(view.state.selection)!.pos) as HTMLElement;
+  const container = editorScrollContainer(body);
+  const { left, width, top, bottom } = container.getBoundingClientRect();
+  const { from } = view.state.selection;
+  const cursor = view.coordsAtPos(from);
+  const cursorVisible = cursor.bottom > top && cursor.top < bottom;
+  const pos = cursorVisible ? from : view.posAtCoords({ left: left + width / 2, top: top + 1 })?.pos ?? from;
+
+  const before = view.coordsAtPos(pos).top;
+  view.dispatch(tr);
+  container.scrollTop += view.coordsAtPos(tr.mapping.map(pos)).top - before;
 }

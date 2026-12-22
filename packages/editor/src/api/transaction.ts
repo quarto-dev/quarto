@@ -16,6 +16,7 @@ export const kSetMarkdownTransaction = 'setMarkdown';
 export const kNoUpdateTransaction = 'noUpdateTransaction';
 export const kAddToHistoryTransaction = 'addToHistory';
 export const kFixupTransaction = 'docFixup';
+export const kNotInViewTransaction = 'notInView';
 export const kRestoreLocationTransaction = 'restoreLocation';
 export const kNavigationTransaction = 'navigationTransaction';
 export const kInsertSymbolTransaction = 'insertSymbol';

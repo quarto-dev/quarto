@@ -77,6 +77,7 @@ import {
   kAddToHistoryTransaction,
   kSetMarkdownTransaction,
   kNoUpdateTransaction,
+  kNotInViewTransaction,
   kThemeChangedTransaction,
 } from '../api/transaction';
 import { getOutlineNodes, getEditingOutlineLocation } from '../api/outline';
@@ -98,7 +99,7 @@ import { wrapSentences } from '../api/wrap';
 import { yamlFrontMatter, applyYamlFrontMatter } from '../api/yaml';
 import { EditorSpellingDoc } from '../api/spelling';
 import { getPresentationEditorLocation, PresentationEditorLocation, positionForPresentationEditorLocation } from '../api/presentation';
-import { kPmScrollContainer } from '../api/scroll';
+import { dispatchWithoutScrolling, kPmScrollContainer } from '../api/scroll';
 import { codeViewActiveBlockContext, CodeViewExtensionFn, codeViewSetBlockSelection } from '../api/codeview';
 import { editingRootNode, editingRootNodeClosestToPos } from '../api/node';
 import { ContextMenuSource } from '../api/menu';
@@ -131,6 +132,7 @@ import { PandocConverter, PandocLineWrapping } from '../pandoc/pandoc_converter'
 import { defaultEditorUIImages, editorUIWithDefaultImages } from './editor-images';
 import { editorMenus } from './editor-menus';
 import { editorSchema } from './editor-schema';
+import { externalEditTransaction } from './editor-external-edit';
 
 // import styles before extensions so they can be overridden by extensions
 import './styles/frame.css';
@@ -277,7 +279,8 @@ export interface EditorOperations {
   setMarkdown(
     markdown: string,
     options: PandocWriterOptions,
-    emitUpdate: boolean
+    emitUpdate: boolean,
+    canApplyExternalEdit?: () => boolean
   ): Promise<EditorSetMarkdownResult | null>;
 
   // get content
@@ -567,22 +570,32 @@ export class Editor  {
     }
   }
 
+  // pass canApplyExternalEdit if the markdown was edited outside the editor while the user works in
+  // it. then only the changed parts of the doc are replaced, outside of the undo history, and only
+  // if canApplyExternalEdit still allows it once the markdown is converted (otherwise returns null)
   public async setMarkdown(
     markdown: string,
     options: PandocWriterOptions,
     emitUpdate: boolean,
+    canApplyExternalEdit?: () => boolean,
   ): Promise<EditorSetMarkdownResult | null> {
 
     // provide option defaults
     options = pandocWriterOptions(options);
    
-    // get the result (but don't replace edits made to the doc meanwhile)
-    const previousDoc = this.isInitialDoc() ? undefined : this.state.doc;
+    // get the result
     const result = await this.pandocConverter.toProsemirror(markdown, this.pandocFormat);
-    if (previousDoc && previousDoc !== this.state.doc) {
-      return null;
-    }
     const { doc, line_wrapping, unrecognized, example_lists, unparsed_meta } = result;
+
+    // for an external edit, also get the current doc as read back from its markdown
+    let currentAsRead: ProsemirrorNode | undefined;
+    if (canApplyExternalEdit) {
+      const current = await this.getMarkdownCode(this.state.tr, options);
+      currentAsRead = (await this.pandocConverter.toProsemirror(current, this.pandocFormat)).doc;
+      if (!canApplyExternalEdit()) {
+        return null;
+      }
+    }
 
     // if we are preserving history but the existing doc is empty then create a new state
     // (resets the undo stack so that the initial setting of the document can't be undone)
@@ -593,6 +606,16 @@ export class Editor  {
         plugins: this.state.plugins,
       });
       this.view.updateState(this.state);
+    } else if (currentAsRead) {
+      const tr = externalEditTransaction(
+        this.state,
+        this.loadTransaction(currentAsRead, false).doc,
+        this.loadTransaction(doc, false).doc,
+      );
+      tr.setMeta(kSetMarkdownTransaction, true);
+      tr.setMeta(kAddToHistoryTransaction, false);
+      tr.setMeta(kNoUpdateTransaction, true);
+      dispatchWithoutScrolling(this.view, tr);
     } else {
       // note current editing location
       const loc = this.getEditingLocation();
@@ -753,19 +776,8 @@ export class Editor  {
     // convert to prosemirror doc
     const result = await this.pandocConverter.toProsemirror(markdown, this.pandocFormat);
 
-    // create a state for this doc
-    const state = EditorState.create({
-      schema: this.schema,
-      doc: result.doc,
-      plugins: this.state.plugins,
-    });
-
-    // apply load fixups (eumlating what a full round trip will do)
-    const tr = state.tr;
-    this.extensionFixups(tr, FixupContext.Load);
-
     // return markdown (will apply save fixups)
-    return this.getMarkdownCode(tr, options);
+    return this.getMarkdownCode(this.loadTransaction(result.doc), options);
   }
 
   public getSelectedText(): string {
@@ -1412,6 +1424,17 @@ export class Editor  {
       tr = fixup(tr, context);
     });
     return tr;
+  }
+
+  // apply load fixups to a converted doc (emulating what a full round trip will do)
+  private loadTransaction(doc: ProsemirrorNode, inView = true) {
+    const state = EditorState.create({
+      schema: this.schema,
+      doc,
+      plugins: this.state.plugins,
+    });
+    const tr = state.tr.setMeta(kNotInViewTransaction, !inView);
+    return this.extensionFixups(tr, FixupContext.Load);
   }
 
   private initialDoc(): ProsemirrorNode {

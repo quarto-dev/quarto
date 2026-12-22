@@ -1,0 +1,207 @@
+/*
+ * external-edit.test.ts
+ *
+ * Copyright (C) 2026 by Posit Software, PBC
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { history, redo, undo } from 'prosemirror-history';
+import { Attrs, Node as ProsemirrorNode, Schema } from 'prosemirror-model';
+import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
+
+import { externalEditTransaction } from '../src/editor/editor-external-edit';
+
+// the structure of the editor's docs, including the ids that are generated when a doc is read
+const schema = new Schema({
+  nodes: {
+    doc: { content: 'body notes' },
+    body: { content: 'block+' },
+    notes: { content: 'block*' },
+    paragraph: { group: 'block', content: 'inline*' },
+    heading: { group: 'block', content: 'inline*', attrs: { navigation_id: { default: null } } },
+    div: { group: 'block', content: 'block+' },
+    table: { group: 'block', content: 'inline*', attrs: { width: { default: null }, colpercents: { default: null } } },
+    text: { group: 'inline' },
+  },
+});
+
+let ids = 0;
+
+// one block per line: '# ' starts a heading, '= ' a table, and '> ' puts a paragraph in a div
+function readDoc(lines: string[], tableAttrs: Attrs = { colpercents: [1] }) {
+  const paragraph = (text: string) => schema.node('paragraph', null, text ? [schema.text(text)] : []);
+  const blocks: ProsemirrorNode[] = [];
+  let quoted: ProsemirrorNode[] = [];
+  for (const line of [...lines, null]) {
+    if (line?.startsWith('> ')) {
+      quoted.push(paragraph(line.slice(2)));
+      continue;
+    }
+    if (quoted.length) {
+      blocks.push(schema.node('div', null, quoted));
+      quoted = [];
+    }
+    if (line?.startsWith('# ')) {
+      blocks.push(schema.node('heading', { navigation_id: String(ids++) }, [schema.text(line.slice(2))]));
+    } else if (line?.startsWith('= ')) {
+      blocks.push(schema.node('table', tableAttrs, [schema.text(line.slice(2))]));
+    } else if (line !== null) {
+      blocks.push(paragraph(line));
+    }
+  }
+  return schema.node('doc', null, [schema.node('body', null, blocks), schema.node('notes')]);
+}
+
+const prefixes: Record<string, string> = { heading: '# ', table: '= ' };
+
+function lines(doc: ProsemirrorNode) {
+  const result: string[] = [];
+  doc.firstChild!.forEach(block => {
+    if (block.type.name === 'div') {
+      block.forEach(child => result.push('> ' + child.textContent));
+    } else {
+      result.push((prefixes[block.type.name] ?? '') + block.textContent);
+    }
+  });
+  return result;
+}
+
+// markdown can't hold spaces at the end of a paragraph and empty paragraphs
+const asRead = (doc: ProsemirrorNode) => readDoc(lines(doc).map(line => line.trimEnd()).filter(line => line));
+
+// an editor with the cursor at '|' (or with the text between two '|' selected)
+function editor(...content: string[]) {
+  const doc = readDoc(content.map(line => line.replaceAll('|', '')), { width: 500 });
+  const marked = readDoc(content);
+  const cursors: number[] = [];
+  marked.descendants((node, pos) => {
+    for (let i = node.text?.indexOf('|') ?? -1; i >= 0; i = node.text!.indexOf('|', i + 1)) {
+      cursors.push(pos + i - cursors.length);
+    }
+  });
+  let state = EditorState.create({
+    doc,
+    selection: TextSelection.create(doc, cursors[0], cursors[cursors.length - 1]),
+    plugins: [history()],
+  });
+  const dispatch = (tr: Transaction) => (state = state.apply(tr));
+  return {
+    type: (text: string) => dispatch(state.tr.insertText(text)),
+    pressEnter: () => dispatch(state.tr.split(state.selection.from)),
+    undo: () => undo(state, dispatch),
+    redo: () => redo(state, dispatch),
+    editOutside: (...edited: string[]) => {
+      const tr = externalEditTransaction(state, asRead(state.doc), readDoc(edited));
+      dispatch(tr.setMeta('addToHistory', false));
+      return tr;
+    },
+    // lines of the doc, with '|' at both ends of the selection
+    lines: () => {
+      const { from, to, empty } = state.selection;
+      const tr = state.tr.insertText('|', to);
+      return lines(empty ? tr.doc : tr.insertText('|', from).doc);
+    },
+  };
+}
+
+test('the cursor stays in its text when paragraphs around it change', () => {
+  const view = editor('# Title', 'one', 'two', 'thr|ee', 'four', 'five');
+  view.editOutside('# Title', 'new', 'one', 'two', 'three', 'four, edited');
+  assert.deepEqual(view.lines(), ['# Title', 'new', 'one', 'two', 'thr|ee', 'four, edited']);
+});
+
+test('the cursor stays in its text when every paragraph changes', () => {
+  const view = editor('fig. 1', 'see fig. 2 |and', 'fig. 3');
+  view.editOutside('figure 1', 'see figure 2 and', 'figure 3');
+  assert.deepEqual(view.lines(), ['figure 1', 'see figure 2 |and', 'figure 3']);
+});
+
+test('the cursor stays in its text when paragraphs around it in a div change', () => {
+  const view = editor('> one', '> t|wo', '> three', 'four');
+  view.editOutside('> one, edited', '> two', '> three, edited', 'four');
+  assert.deepEqual(view.lines(), ['> one, edited', '> t|wo', '> three, edited', 'four']);
+});
+
+test('the selection is kept', () => {
+  const view = editor('one', 'two |words| here', 'three');
+  view.editOutside('zero', 'one', 'two words here', '3');
+  assert.deepEqual(view.lines(), ['zero', 'one', 'two |words| here', '3']);
+});
+
+test('a space at the end of the text being typed is kept', () => {
+  const view = editor('one', 'hello|', 'three');
+  view.type(' ');
+  view.editOutside('one, edited', 'hello', 'three, edited');
+  view.type('world');
+  assert.deepEqual(view.lines(), ['one, edited', 'hello world|', 'three, edited']);
+});
+
+test('a new empty paragraph is kept', () => {
+  const view = editor('one', 'two|', 'three');
+  view.pressEnter();
+  view.editOutside('one', 'two', 'three', 'four');
+  view.type('new');
+  assert.deepEqual(view.lines(), ['one', 'two', 'new|', 'three', 'four']);
+});
+
+test('nothing is replaced if the markdown gives the doc that is shown', () => {
+  const view = editor('# Title', 'hello |');
+  assert.equal(view.editOutside('# Title', 'hello').docChanged, false);
+  assert.deepEqual(view.lines(), ['# Title', 'hello |']);
+});
+
+test('only the headings that changed are replaced', () => {
+  const view = editor('# One', 'text|', '# Two');
+  assert.equal(view.editOutside('# One', 'text', '# Two, edited').steps.length, 1);
+});
+
+test('a table that did not change is not replaced', () => {
+  const view = editor('= ta|ble', 'two');
+  assert.equal(view.editOutside('new', '= table', 'two, edited').steps.length, 2);
+  assert.deepEqual(view.lines(), ['new', '= ta|ble', 'two, edited']);
+});
+
+test('undo and redo skip the outside edit', () => {
+  const view = editor('# Title', 'one|', 'two');
+  view.type(' sentence');
+  view.editOutside('# Title', 'new', 'one sentence', 'two, edited');
+  view.undo();
+  assert.deepEqual(view.lines(), ['# Title', 'new', 'one|', 'two, edited']);
+  view.undo();
+  assert.deepEqual(view.lines(), ['# Title', 'new', 'one|', 'two, edited']);
+  view.redo();
+  assert.deepEqual(view.lines(), ['# Title', 'new', 'one sentence|', 'two, edited']);
+});
+
+test('an outside edit of the paragraph being typed is applied', () => {
+  const view = editor('one', 'hello|');
+  view.type(' ');
+  view.editOutside('one', 'Hello');
+  assert.deepEqual(view.lines(), ['one', 'Hello |']);
+  view.editOutside('one', 'Hello, there');
+  assert.deepEqual(view.lines(), ['one', 'Hello, there|']);
+});
+
+test('random edits give the edited doc', () => {
+  let seed = 1;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const word = () => ['alpha', 'beta', 'gamma', 'alpha beta', 'beta beta'][random(5)];
+  const line = () => ['', '', '# ', '> '][random(4)] + word() + (random(3) ? '' : ' ' + word());
+  for (let run = 0; run < 2000; run++) {
+    const content = Array.from({ length: 1 + random(8) }, line);
+    const edited = [...content];
+    for (let i = random(4); i >= 0; i--) {
+      const at = random(edited.length);
+      edited.splice(at, random(2), ...(random(3) || edited.length === 1 ? [line()] : []));
+    }
+    // the editor also has spaces and empty paragraphs that markdown can't hold
+    const shown = content.flatMap(text => [text + (random(3) ? '' : ' '), ...(random(5) ? [] : [''])]);
+    shown[0] = shown[0].replace(/$/, '|');
+    const view = editor(...shown);
+    view.editOutside(...edited);
+    const result = view.lines().map(text => text.replace('|', '').trimEnd()).filter(text => text);
+    assert.deepEqual(result, edited, `${JSON.stringify(shown)} edited to ${JSON.stringify(edited)}`);
+  }
+});

@@ -7,6 +7,7 @@
 - In the visual editor, code cells now follow the `editor.fontLigatures` setting. Previously ligatures were always off there (<https://github.com/quarto-dev/quarto/pull/1276>).
 - In documents rendered with knitr, the outline now shows code cell labels set in the chunk header, such as `{r my-label}` (<https://github.com/quarto-dev/quarto/pull/1272>).
 - Fixed the equation preview showing extra dollar signs for single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1277>).
+- Links to headings with an explicit identifier, such as `[see](#sec-intro)` for `## Introduction {#sec-intro}`, now work with go to definition, find references and `#` completions (<https://github.com/quarto-dev/quarto/pull/1279>).
 
 ## 1.141.0 (Release on 2026-12-10)
 

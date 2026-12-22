@@ -72,6 +72,9 @@ The circle of life, er, I mean, releasing and publishing is now complete.
 ## Troubleshooting Releasing and Publishing
 
 ### The "Publish VSCode Extension to Marketplaces" workflow failed
-Check the logs of the action run. If publishing to Visual Studio Marketplace failed, it is likely because the key for this marketplace and the key has expired. [Julia](https://github.com/juliasilge) owns this key. Please message her in this case.
+Check the logs of the action run to see which publish job failed. The two marketplaces authenticate in different ways:
 
-Once the problem is fixed, use "Re-run failed jobs" on the workflow run. Both publish jobs pass `--skip-duplicate`, so a marketplace that already has this version is skipped rather than failing the run, and the GitHub release is created only after both publish jobs succeed.
+- **Visual Studio Marketplace**: The workflow uses OIDC trusted publishing (`vsce publish --oidc`), so there is no key that can expire. If authentication fails, check that the `publish-vscode-marketplace` job still has the `id-token: write` permission, and that the trusted publishing configuration for the extension on the marketplace still matches this repository and workflow. Contact [Julia](https://github.com/juliasilge) for help with the marketplace configuration.
+- **Open VSX Registry**: The workflow uses an access token, stored in the `OPEN_VSX_TOKEN` repository secret. If authentication fails, the token may be expired or revoked. Create a new token and update the secret.
+
+Once the problem is fixed, use "Re-run failed jobs" on the workflow run. If the fix changed the workflow file or other code in the repository, start a new workflow run instead, because a re-run uses the original commit. Both publish jobs pass `--skip-duplicate`, so a marketplace that already has this version is skipped rather than failing the run, and the GitHub release is created only after both publish jobs succeed.

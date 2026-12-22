@@ -28,7 +28,7 @@ export async function runPandoc(pandoc: PandocServerOptions, args: readonly stri
           resolve(stdout.trim());
         }
     });  
-    if (stdin) {
+    if (stdin !== undefined) {
       const stdinStream = new stream.Readable();
       stdinStream.push(stdin);  
       stdinStream.push(null);  

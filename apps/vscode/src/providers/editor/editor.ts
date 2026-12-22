@@ -419,6 +419,7 @@ export class VisualEditorProvider implements CustomTextEditorProvider {
       this.lspRequest,
       xref || sourcePos
     );
+    disposables.push(syncManager);
 
     // editor container implementation
     const host: VSCodeVisualEditorHost = {

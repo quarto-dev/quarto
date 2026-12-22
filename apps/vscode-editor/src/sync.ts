@@ -145,19 +145,54 @@ export async function syncEditorToHost(
     editor.setMaxContentWidth(prefs.maxContentWidth, 22);
   }
 
+  // whether the editor shows the document
+  let loaded = false;
+
+  // the newest external edit that the editor doesn't show yet
+  let externalEdit: string | undefined;
+
   // count editor updates, and the updates the host had when it last collected markdown
   let updates = 0;
   let collectedUpdates = 0;
 
-  // sync from text editor (throttled). skip the edit if the user edited since it
-  // was received (the host then writes the user's edits over it)
+  // visual editor => text editor (just send the state, host will call back for markdown)
+  const sendUpdate = () => {
+    updates++;
+    // the host writes this update over the external edit
+    externalEdit = undefined;
+    return host.onEditorUpdated(editor.getStateJson());
+  };
+
+  // sync from text editor (throttled). applies one edit at a time, as the conversion of an older
+  // edit could finish last. waits while a dialog or a context menu is open, as these apply their
+  // change to the doc from before they opened
   const kThrottleDelayMs = 1000;
-  const receiveEdit = throttle((markdown: string, receivedUpdates: number) => {
-    if (updates === receivedUpdates) {
-      editor.setMarkdown(markdown, writerOptions(), false)
-        .finally(() => {
-          // done
+  let applyingExternalEdit = false;
+  const applyExternalEdit = throttle(async () => {
+    if (externalEdit !== undefined && !applyingExternalEdit && !isDialogOpen()) {
+      applyingExternalEdit = true;
+      const markdown = externalEdit;
+      const previousUpdates = updates;
+      try {
+        await editor.setMarkdown(markdown, writerOptions(), false, () => {
+          if (updates !== previousUpdates || isDialogOpen()) {
+            return false;
+          }
+          if (externalEdit === markdown) {
+            externalEdit = undefined;
+          }
+          return true;
         });
+      } catch (error) {
+        // the next update would write the old content over the edit, so don't let the user go on
+        externalEdit = undefined;
+        loaded = false;
+        editor.onLoadFailed(error);
+      }
+      applyingExternalEdit = false;
+    }
+    if (externalEdit !== undefined) {
+      applyExternalEdit();
     }
   }, kThrottleDelayMs, { leading: false, trailing: true});
 
@@ -176,11 +211,9 @@ export async function syncEditorToHost(
           // focus editor
           editor.focus(navigation);
             
-          // visual editor => text editor (just send the state, host will call back for markdown)
-          editor.subscribe(UpdateEvent, () => {
-            updates++;
-            host.onEditorUpdated(editor.getStateJson());
-          });
+          // send updates to the host
+          loaded = true;
+          editor.subscribe(UpdateEvent, sendUpdate);
           editor.subscribe(StateChangeEvent, () => host.onEditorStateChanged(editor.getEditorSourcePos())); 
             
 
@@ -209,12 +242,14 @@ export async function syncEditorToHost(
       // apply theme
       applyDisplayPrefs();
 
-      // if markdown writing options changed then force a refresh
+      // if markdown writing options changed then force a refresh (unless that would
+      // write the current content over an external edit)
       const options = writerOptions();
-      if (prevOptions.wrap !== options.wrap ||
+      if (loaded && externalEdit === undefined && (
+          prevOptions.wrap !== options.wrap ||
           prevOptions.references?.location !== options.references?.location ||
-          prevOptions.references?.prefix !== options.references?.prefix) {
-        await host.onEditorUpdated(editor.getStateJson());
+          prevOptions.references?.prefix !== options.references?.prefix)) {
+        await sendUpdate();
         await host.flushEditorUpdates();      
       }
     },
@@ -235,7 +270,8 @@ export async function syncEditorToHost(
       // only receive external text edits if the host has all of our updates
       // (otherwise it writes them over the external edit)
       if (updates === collectedUpdates) {
-        receiveEdit(markdown, updates);
+        externalEdit = markdown;
+        applyExternalEdit();
       }
     },
 
@@ -259,6 +295,10 @@ export async function syncEditorToHost(
 
   // let the host know we are ready
   await host.onEditorReady();  
+}
+
+function isDialogOpen() {
+  return document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
 }
 
 export enum EditorHostCommands {

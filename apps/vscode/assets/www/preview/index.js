@@ -104,6 +104,12 @@ window.addEventListener("message", (e) => {
     }
 
     case "openExternal": {
+      // Registered custom link handlers can run code in other extensions, so
+      // accept this only from the preview document itself, not from frames it
+      // embeds
+      if (!isFromPreviewDocument(e)) {
+        break;
+      }
       vscode.postMessage({
         type: "openExternal",
         url: e.data.url,
@@ -156,6 +162,17 @@ window.addEventListener("message", (e) => {
     }
   }
 });
+
+function isFromPreviewDocument(e) {
+  if (e.source !== iframe.contentWindow) {
+    return false;
+  }
+  try {
+    return e.origin === new URL(iframe.src).origin;
+  } catch {
+    return false;
+  }
+}
 
 function onceDocumentLoaded(f) {
   if (

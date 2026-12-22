@@ -4,7 +4,9 @@
  * Copyright (C) 2026 by Posit Software, PBC
  */
 
+import { Disposable, Uri } from "vscode";
 import { QuartoContext } from "quarto-core";
+import { previewLinkCustomHandlers } from "./providers/preview/preview-link-custom-handlers";
 
 /**
  * Public API for the Quarto extension.
@@ -25,6 +27,10 @@ import { QuartoContext } from "quarto-core";
  *   getQuartoPath(): string | undefined;
  *   getQuartoVersion(): string | undefined;
  *   isQuartoAvailable(): boolean;
+ *   registerPreviewLinkCustomHandler(
+ *     scheme: string,
+ *     handler: (uri: vscode.Uri) => unknown
+ *   ): vscode.Disposable;
  * }
  *
  * // Then use it like this:
@@ -58,6 +64,43 @@ export interface QuartoExtensionApi {
    * Check if Quarto is available.
    */
   isQuartoAvailable(): boolean;
+
+  /**
+   * Handle links with a custom URI scheme in the Quarto preview.
+   *
+   * When the integrated preview opens a link with this scheme, Quarto calls
+   * the handler instead of opening the link externally. Usually this happens
+   * when the user clicks the link. Only one handler can own a scheme. The
+   * `http`, `https`, `file`, `vscode`, `vscode-insiders`, and `positron`
+   * schemes are reserved.
+   *
+   * The link comes from document content. Quarto ignores requests from frames
+   * that the document embeds, but script in the document itself can open a
+   * link without a user click. The handler must treat the link as untrusted
+   * input and decide what is safe to do, for example check workspace trust or
+   * an allowlist before it runs a command.
+   *
+   * For example, an extension can support `command:` links:
+   *
+   * ```typescript
+   * context.subscriptions.push(
+   *   api.registerPreviewLinkCustomHandler("command", async (uri) => {
+   *     if (!vscode.workspace.isTrusted || !allowed.includes(uri.path)) {
+   *       return;
+   *     }
+   *     const args = uri.query ? JSON.parse(uri.query) : [];
+   *     await vscode.commands.executeCommand(uri.path, ...args);
+   *   })
+   * );
+   * ```
+   *
+   * @returns A disposable that removes the handler.
+   * @throws If the scheme is invalid, reserved, or already has a handler.
+   */
+  registerPreviewLinkCustomHandler(
+    scheme: string,
+    handler: (uri: Uri) => unknown
+  ): Disposable;
 }
 
 /**
@@ -81,6 +124,10 @@ export function createQuartoExtensionApi(quartoContext: QuartoContext): QuartoEx
 
     isQuartoAvailable(): boolean {
       return quartoContext.available;
+    },
+
+    registerPreviewLinkCustomHandler(scheme, handler): Disposable {
+      return previewLinkCustomHandlers.register(scheme, handler);
     },
   };
 }

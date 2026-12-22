@@ -1,6 +1,43 @@
 # Changelog
 
-## 1.139.0 (Unreleased)
+## 1.142.0 (Unreleased)
+
+- Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).
+- Fixed the extension staying in "Activating..." forever in workspaces on a slow file system. Activation no longer waits for the extension to set up Lua types, which starts with a search of the workspace for Lua files (<https://github.com/quarto-dev/quarto/pull/1274>).
+- In the visual editor, code cells now follow the `editor.fontLigatures` setting. Previously ligatures were always off there (<https://github.com/quarto-dev/quarto/pull/1276>).
+- In documents rendered with knitr, the outline now shows code cell labels set in the chunk header, such as `{r my-label}` (<https://github.com/quarto-dev/quarto/pull/1272>).
+- Fixed the equation preview showing extra dollar signs for single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1277>).
+- Added an experimental `quarto.validate.links.enabled` setting, off by default, that reports link diagnostics in Quarto documents: undefined reference links, links to missing headers or files, and unused and duplicate link definitions. The level of each check comes from the `markdown.validate.*` settings, but `markdown.validate.enabled` itself doesn't affect Quarto documents (<https://github.com/quarto-dev/quarto/pull/1186>).
+- Links to a heading with an explicit identifier, such as `[see](#sec-intro)` for `## Introduction {#sec-intro}`, now resolve to that heading, as they do in Pandoc: go to definition, find references and `#` path completions use the explicit identifier instead of one generated from the heading text. Links to divs with an identifier (`::: {#fig-x}`) are also recognized as valid targets (<https://github.com/quarto-dev/quarto/pull/1186>).
+
+## 1.141.0 (Release on 2026-12-10)
+
+- Improved code cell option block continuation handling after pressing enter (<https://github.com/quarto-dev/quarto/pull/1261>, <https://github.com/quarto-dev/quarto/pull/1262>).
+- `{Rcpp}` cells in knitr documents can now be run interactively. Like knitr, Quarto compiles a cell with `Rcpp::sourceCpp()` in R, so its exported functions become available to R cells. Only knitr runs `{Rcpp}` cells at render, so in other documents they can't be run interactively either. Run Line and Run Selection run the whole cell, since C++ can't run line by line. In Positron, **Run All**, **Run Above** and **Run Below** run `{Rcpp}` and `{r}` cells together. `//|` cell options such as `eval: false` are now recognized for these cells. In Positron with inline output on, `{Rcpp}` cells run inline in the document's R session in builds with <https://github.com/posit-dev/positron/pull/17563>, and in the R console otherwise (<https://github.com/quarto-dev/quarto/pull/1240>).
+- `{Rcpp}` cells are now highlighted as C++ in both the source and visual editors. In the source editor, R code in a `/*** R` block, which `Rcpp::sourceCpp()` runs after compiling, is highlighted as R (<https://github.com/quarto-dev/quarto/pull/1243>).
+- In Jupyter and knitr qmds, running a cell now first loads parameters if they have not been loaded yet, or if they were edited since last execution. Turn this off with the `quarto.cells.autoLoadParameters` setting. The new **Quarto: Load Parameters** command loads them on request (<https://github.com/quarto-dev/quarto/pull/1246>).
+- Added `registerPreviewLinkCustomHandler()` to the public API, so other extensions can handle links with a custom URI scheme, such as `command:`, when they are clicked in the Quarto preview. Links with a scheme that has no handler still open externally (<https://github.com/quarto-dev/quarto/pull/1260>).
+- Fixed Typst highlighting where a string containing `#` inside a `#context` block or a dotted function call such as `#cetz.canvas(...)` made the rest of the code block, or the rest of a `.typ` file, highlight as a string. `#context` and dotted function calls are now highlighted as code (<https://github.com/quarto-dev/quarto/issues/1263>).
+- Standalone `.typ` files are no longer highlighted with Quarto's bundled Typst grammar when a Typst extension such as Tinymist is installed. Quarto now uses its grammar only for Typst code blocks in Quarto documents (<https://github.com/quarto-dev/quarto/issues/1267>).
+
+
+## 1.140.0 (Release on 2026-11-30)
+
+- Fixed a bug where the visual editor could fail to load a document with `RangeError: Position N out of range` when the document contained an image wrapped in a link and ended with a link (<https://github.com/quarto-dev/quarto/pull/1228>).
+- In Positron with inline output off, cells in languages whose runtimes come from extensions, such as `{ggsql}` and `{sas}`, now run in the console with **Run Cell**, **Run Above**, **Run Next Cell** and the usual shortcuts (<https://github.com/quarto-dev/quarto/pull/1237>).
+- `{ggsql}` cells are now highlighted. Their cell options can be written with `--|`, as in `{sql}` cells, or with `#|`, which is what `quarto render` currently reads for `{ggsql}` cells (<https://github.com/quarto-dev/quarto/pull/1239>).
+- Running a cell no longer sends its cell option lines, in any language and with whatever comment characters it uses, for example `--|` in `{sql}` cells, `//|` in `{csharp}` cells and `*| ... ;` in `{sas}` cells. This now also applies when the cell is run from the visual editor. Previously only `#|` lines were left out, and only in the source editor (<https://github.com/quarto-dev/quarto/pull/1239>).
+- In Positron, `{sql}` cells now run in the ggsql console when an extension provides a ggsql runtime, except in documents rendered with knitr, which run `{sql}` cells against the R connection at render time. **Run All**, **Run Above** and **Run Below** run the cells that share a runtime together, so `{sql}` and `{ggsql}` cells run in one go. In Positron builds that support it, running a cell that can't be run with a command or keyboard shortcut shows Positron's explanation, for example that a `{sql}` cell needs the ggsql extension (<https://github.com/quarto-dev/quarto/pull/1239>).
+- Fixed a bug where hovering over any text after a citation on the same line showed that citation's reference. The hover now shows only over the `@` and the citation key (<https://github.com/quarto-dev/quarto/pull/1225>).
+- In the visual editor, code cells show completions and snippets automatically again while you type. Previously, they did not show when `editor.quickSuggestions` used its new default value, `offWhenInlineCompletions` (<https://github.com/quarto-dev/quarto/pull/1216>).
+- Fixed a bug where the language server could hang when hovering over text on a line that contains single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1212>).
+- In the visual editor, the Insert Emoji and Insert Unicode popups no longer close on their own about five seconds after the editor is first focused, which could happen while a search term was still being typed. They now close when the editor is scrolled or focus moves elsewhere within the editor, as do the completion popups for citations, cross references and the `/` insert menu (<https://github.com/quarto-dev/quarto/pull/1204>).
+- In the visual editor, the equation preview popup now follows its equation again after the window or editor pane is resized. Previously it stayed in place until the next edit or cursor move (<https://github.com/quarto-dev/quarto/pull/1204>).
+- The outline no longer shows duplicate "Quarto" groups for a document after settings change quickly, for example while VS Code starts (<https://github.com/quarto-dev/quarto/pull/1210>).
+- Fixed a bug where pasting a DOI after `@` in the visual editor did not offer to insert a citation on Windows (or, for plain-text pastes, on any platform) (<https://github.com/quarto-dev/quarto/pull/1060>).
+- Improved the error message shown when inserting a citation from a DOI whose registration agency does not provide citation metadata (<https://github.com/quarto-dev/quarto/pull/1061>).
+
+## 1.139.0 (Release on 2026-10-20)
 
 - The extension now requires VS Code 1.101 or later. Positron is unaffected (<https://github.com/quarto-dev/quarto/pull/1157>).
 - In the visual editor, citations inserted into a `.bib` bibliography for software, graphics, songs, films, legislation, legal cases, interviews, personal communications, hearings, maps, figures and classics are now written as `@misc` entries instead of `@article` (<https://github.com/quarto-dev/quarto/pull/1160>).
@@ -13,8 +50,8 @@
 - Running a Stata or C# cell no longer drops leading `#|` lines. These languages write cell options as `*|` and `//|`, so `#|` lines are code, and they are now sent to the kernel just as `quarto render` sends them (<https://github.com/quarto-dev/quarto/pull/1183>).
 - Updated the Mermaid used to render diagrams in notebook Markdown cells from 9.4 to 11.17, so newer syntax such as `A@{ shape: ... }` works. The diagram preview moves from Mermaid 11.12 to 11.17 too. In both, class and C4 diagrams now use Mermaid's newer renderer, so they look slightly different (<https://github.com/quarto-dev/quarto/pull/1189>).
 - Fixed a bug where the first character of lines outside code cells (paragraphs, headings, YAML) and of IPython magic lines in Python cells (`%`, `!`) could be highlighted as a comment (<https://github.com/quarto-dev/quarto/issues/985>).
-- Added an experimental `quarto.validate.links.enabled` setting, off by default, that reports link diagnostics in Quarto documents: undefined reference links, links to missing headers or files, and unused and duplicate link definitions. The level of each check comes from the `markdown.validate.*` settings, but `markdown.validate.enabled` itself doesn't affect Quarto documents (<https://github.com/quarto-dev/quarto/pull/1186>).
-- Links to a heading with an explicit identifier, such as `[see](#sec-intro)` for `## Introduction {#sec-intro}`, now resolve to that heading, as they do in Pandoc: go to definition, find references and `#` path completions use the explicit identifier instead of one generated from the heading text. Links to divs with an identifier (`::: {#fig-x}`) are also recognized as valid targets (<https://github.com/quarto-dev/quarto/pull/1186>).
+- Fixed "Quarto: Preview" and render in the terminal when the document path contains shell special characters, such as parentheses, `;`, `@`, `$`, or quotes (<https://github.com/quarto-dev/quarto/pull/1197>).
+- In Positron, the Viewer now shows a stop button for Quarto previews. Clicking it stops `quarto preview` and closes the preview. The button goes away when the preview server stops (<https://github.com/quarto-dev/quarto/pull/1193>).
 
 ## 1.138.0 (Release on 2026-09-11)
 

@@ -14,8 +14,21 @@ import {
 } from "vscode";
 import { QuartoWebview, QuartoWebviewManager } from "../webview";
 import { HostWebviewPanel } from "../../host";
+import { previewLinkCustomHandlers } from "./preview-link-custom-handlers";
 
 const kQuarotPreviewZoomLevel = "quartoPreviewZoomLevel";
+
+async function openLink(url: string) {
+  let uri: Uri;
+  try {
+    uri = Uri.parse(url);
+  } catch {
+    return;
+  }
+  if (!(await previewLinkCustomHandlers.handle(uri))) {
+    env.openExternal(uri);
+  }
+}
 
 export interface QuartoPreviewState {
   url: string;
@@ -59,12 +72,7 @@ export class QuartoPreviewWebview extends QuartoWebview<QuartoPreviewState> {
       this._webviewPanel.webview.onDidReceiveMessage((e) => {
         switch (e.type) {
           case "openExternal":
-            try {
-              const url = Uri.parse(e.url);
-              env.openExternal(url);
-            } catch {
-              // Noop
-            }
+            void openLink(e.url);
             break;
           case "previewError":
             if (this.onError_) {

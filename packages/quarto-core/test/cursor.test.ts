@@ -43,6 +43,38 @@ for (const [text, character] of [
   });
 }
 
+test("strips double-dollar delimiters from single-line display math", () => {
+  const parser = markdownitParser();
+  const text = "$$ y + 0.900 = 9.638 x^{-1.394} $$";
+  const doc = document(text);
+  for (const character of [0, 10, text.length - 1]) {
+    assert.deepEqual(
+      runInNewContext(
+        "mathRange(parser, doc, position)",
+        { mathRange, parser, doc, position: Position.create(0, character) },
+        { timeout: 1000 }
+      ),
+      {
+        math: " y + 0.900 = 9.638 x^{-1.394} ",
+        range: Range.create(0, 0, 0, text.length),
+      }
+    );
+  }
+});
+
+test("finds inline math", () => {
+  const parser = markdownitParser();
+  const doc = document("$y = mx + q$");
+  assert.deepEqual(
+    runInNewContext(
+      "mathRange(parser, doc, position)",
+      { mathRange, parser, doc, position: Position.create(0, 3) },
+      { timeout: 1000 }
+    ),
+    { math: "y = mx + q", range: Range.create(0, 0, 0, 12) }
+  );
+});
+
 test("finds later display math and resets the search for repeated requests", () => {
   const parser = markdownitParser();
   const doc = document("Before $$x$$ and $$y$$ after");

@@ -6542,6 +6542,10 @@
           </dict>
           <dict>
             <key>include</key>
+            <string>#math_display_line</string>
+          </dict>
+          <dict>
+            <key>include</key>
             <string>#math_inline</string>
           </dict>
           <dict>
@@ -6728,7 +6732,7 @@
       <key>escape</key>
       <dict>
         <key>match</key>
-        <string>\\[-`*_#+.!(){}\[\]\\&gt;]</string>
+        <string>\\[-`*_#+.!(){}\[\]\\&gt;$]</string>
         <key>name</key>
         <string>constant.character.escape.quarto</string>
       </dict>
@@ -7292,12 +7296,14 @@
         <key>name</key>
         <string>markup.strikethrough.quarto</string>
       </dict>
-      <key>math_inline</key>
+      <key>math_display_line</key>
       <dict>
+        <key>comment</key>
+        <string>Display math that opens and closes on one line, e.g. $$x$$ or $$x$$ {#eq-label}, on a line of its own or within a paragraph. math_block only takes a $$ that is not closed on its line. As in Pandoc, the math is not empty, and neither \$ nor a $$ inside a {...} group closes it. Group 3 is the {...} group, matched recursively.</string>
         <key>name</key>
-        <string>markup.math.inline.quarto</string>
+        <string>markup.math.block.quarto</string>
         <key>match</key>
-        <string>(?&lt;=\s|\W|^)(?&lt;!\$)(\$)(.+?)(\$)(?!\$)(?=\s|\W|$)</string>
+        <string>(\${2})(?!\${2})((?:\\.|(?&lt;brace&gt;\{(?:\\.|[^\\{}]|\g&lt;brace&gt;)*\})|[^\\{])+?)(\${2})</string>
         <key>captures</key>
         <dict>
           <key>1</key>
@@ -7317,7 +7323,41 @@
               </dict>
             </array>
           </dict>
-          <key>3</key>
+          <key>4</key>
+          <dict>
+            <key>name</key>
+            <string>keyword.control.import.math.end.quarto</string>
+          </dict>
+        </dict>
+      </dict>
+      <key>math_inline</key>
+      <dict>
+        <key>comment</key>
+        <string>Pandoc's tex_math_dollars rules: the opening $ is not followed by whitespace or another $, the closing $ is not preceded by whitespace or followed by a digit, and neither \$ nor a $ inside a {...} group closes the math, as in $\text{if $x$}$. Nothing is required of the character before the opening $, so H$\rho$ is math, while $5 and $10 is not. Group 3 is the {...} group, matched recursively. The look-behind skips the $ of an escaped \$, which #escape takes first anyway, so that a long line of \$ is not scanned once per $.</string>
+        <key>name</key>
+        <string>markup.math.inline.quarto</string>
+        <key>match</key>
+        <string>(?&lt;!(?&lt;!\\)\\)(\$)(?![\s$])((?:\\.|(?&lt;brace&gt;\{(?:\\.|[^\\{}]|\g&lt;brace&gt;)*\})|[^\s\\${]|\s++(?!\$))++)(\$)(?![0-9])</string>
+        <key>captures</key>
+        <dict>
+          <key>1</key>
+          <dict>
+            <key>name</key>
+            <string>keyword.control.import.math.begin.quarto</string>
+          </dict>
+          <key>2</key>
+          <dict>
+            <key>name</key>
+            <string>meta.embedded.math.quarto</string>
+            <key>patterns</key>
+            <array>
+              <dict>
+                <key>include</key>
+                <string>text.html.markdown.math#math</string>
+              </dict>
+            </array>
+          </dict>
+          <key>4</key>
           <dict>
             <key>name</key>
             <string>keyword.control.import.math.end.quarto</string>

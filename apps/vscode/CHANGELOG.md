@@ -8,7 +8,7 @@
 - In documents rendered with knitr, the outline now shows code cell labels set in the chunk header, such as `{r my-label}` (<https://github.com/quarto-dev/quarto/pull/1272>).
 - Fixed the equation preview showing extra dollar signs for single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1277>).
 - Links to headings with an explicit identifier, such as `[see](#sec-intro)` for `## Introduction {#sec-intro}`, now work with go to definition, find references and `#` completions (<https://github.com/quarto-dev/quarto/pull/1279>).
-- The visual editor now shows changes made to its file outside it, such as by a script, `git checkout` or a coding agent, also while it has focus, unless it has edits of its own that are not yet written to the file. Previously it ignored them while it had focus, and its next edit wrote the old content back over them. A save that takes too long no longer leaves the latest typing out of the file (<https://github.com/quarto-dev/quarto/pull/1234>).
+- The visual editor now shows changes made to its file by other tools, such as a coding agent or `git checkout`, even while it has focus. If it has edits not yet written to the file, those still win (<https://github.com/quarto-dev/quarto/pull/1234>).
 
 ## 1.141.0 (Release on 2026-12-10)
 

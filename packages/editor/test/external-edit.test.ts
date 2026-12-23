@@ -124,6 +124,12 @@ test('the cursor stays in its text when paragraphs around it in a div change', (
   assert.deepEqual(view.lines(), ['> one, edited', '> t|wo', '> three, edited', 'four']);
 });
 
+test('the cursor stays in its text when words on both sides of it in a paragraph change', () => {
+  const view = editor('alpha beta gam|ma delta epsilon');
+  view.editOutside('first beta gamma delta last');
+  assert.deepEqual(view.lines(), ['first beta gam|ma delta last']);
+});
+
 test('the selection is kept', () => {
   const view = editor('one', 'two |words| here', 'three');
   view.editOutside('zero', 'one', 'two words here', '3');

@@ -615,7 +615,7 @@ export class Editor  {
       tr.setMeta(kSetMarkdownTransaction, true);
       tr.setMeta(kAddToHistoryTransaction, false);
       tr.setMeta(kNoUpdateTransaction, true);
-      dispatchWithoutScrolling(this.view, tr);
+      this.dispatchExternalEdit(tr);
     } else {
       // note current editing location
       const loc = this.getEditingLocation();
@@ -1431,6 +1431,27 @@ export class Editor  {
       tr = fixup(tr, context);
     });
     return tr;
+  }
+
+  // an external edit can move the cursor of the code view that has the focus, and prosemirror can reuse
+  // that code view for another node (or remove it). a focused code view also forwards its cursor to the
+  // editor's selection. so blur it during the edit, then focus the code at the editor's selection
+  private dispatchExternalEdit(tr: Transaction) {
+    const { activeElement } = window.document;
+    const codeView = activeElement !== this.view.dom && this.view.dom.contains(activeElement)
+      ? activeElement as HTMLElement
+      : undefined;
+    // don't take the focus from another window or from another part of vscode (e.g. the terminal)
+    const windowFocused = window.document.hasFocus();
+    if (codeView && windowFocused) {
+      codeView.blur();
+    }
+    dispatchWithoutScrolling(this.view, tr);
+    if (codeView && windowFocused) {
+      this.focus();
+    } else if (codeView) {
+      window.addEventListener('focus', () => this.focus(), { once: true });
+    }
   }
 
   // apply load fixups to a converted doc (emulating what a full round trip will do)

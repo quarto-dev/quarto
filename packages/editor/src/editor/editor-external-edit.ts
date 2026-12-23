@@ -131,8 +131,49 @@ function nodesChanges(
     return contentChanges(node, newNode, pos + 1, newPos + 1);
   }
 
-  const content = Fragment.from(nodes);
-  const newContent = Fragment.from(newNodes);
+  if (nodes.length === 1 && newNodes.length === 1 && node.sameMarkup(newNode)) {
+    const changes = textChanges(node.content, newNode.content, pos + 1, newPos + 1);
+    if (changes) {
+      return changes;
+    }
+  }
+  return fragmentChanges(Fragment.from(nodes), Fragment.from(newNodes), pos, newPos);
+}
+
+// changes to the content of a textblock, so that changes on both sides of the cursor don't include it
+// (undefined if the positions in the content don't match the characters of its text)
+function textChanges(
+  content: Fragment,
+  newContent: Fragment,
+  pos: number,
+  newPos: number,
+): DocChange[] | undefined {
+  const [text, newText] = [content, newContent].map(fragment => fragment.textBetween(0, fragment.size, '', '\ufffc'));
+  if (text.length !== content.size || newText.length !== newContent.size) {
+    return undefined;
+  }
+  const differ = new diff_match_patch();
+  const diff = differ.diff_main(text, newText);
+  differ.diff_cleanupSemantic(diff);
+
+  const changes: DocChange[] = [];
+  let [from, newFrom] = [0, 0];
+  for (let i = 0; i < diff.length; i++) {
+    const [type, { length }] = diff[i];
+    const to = from + (type === DIFF_INSERT ? 0 : length);
+    let newTo = newFrom + (type === DIFF_DELETE ? 0 : length);
+    if (type === DIFF_DELETE && diff[i + 1]?.[0] === DIFF_INSERT) {
+      newTo += diff[++i][1].length;
+    }
+    // the same text can still have other marks
+    changes.push(...fragmentChanges(content.cut(from, to), newContent.cut(newFrom, newTo), pos + from, newPos + newFrom));
+    [from, newFrom] = [to, newTo];
+  }
+  return changes;
+}
+
+// the smallest single change that covers all differences between two fragments
+function fragmentChanges(content: Fragment, newContent: Fragment, pos: number, newPos: number): DocChange[] {
   const start = content.findDiffStart(newContent);
   const end = content.findDiffEnd(newContent);
   if (start === null || end === null) {

@@ -2,8 +2,8 @@
 
 ## 1.143.0 (Unreleased)
 
-- Fixed code cells and display math extending to the line after them when no blank line follows. The background color, folding and the code sent to language servers now end at the closing fence (<https://github.com/quarto-dev/quarto/issues/447>).
-- Fixed expanding the selection (`editor.action.smartSelect.expand`) in and around code cells, which skipped the cell and its section.
+- Fixed code cells and display math extending to the line after them when no blank line follows. The background color, folding and the code sent to language servers now end at the closing fence (<https://github.com/quarto-dev/quarto/pull/1286>).
+- Fixed expanding the selection (`editor.action.smartSelect.expand`) in and around code cells, which skipped the cell and its section (<https://github.com/quarto-dev/quarto/pull/1286>).
 
 ## 1.142.0 (Release on 2026-12-22)
 

@@ -20,33 +20,41 @@ const schema = new Schema({
     body: { content: 'block+' },
     notes: { content: 'block*' },
     paragraph: { group: 'block', content: 'inline*' },
-    heading: { group: 'block', content: 'inline*', attrs: { navigation_id: { default: null } } },
-    div: { group: 'block', content: 'block+' },
-    table: { group: 'block', content: 'inline*', attrs: { width: { default: null }, colpercents: { default: null } } },
+    heading: { group: 'block', content: 'inline*', attrs: { navigation_id: { default: null }, level: { default: 1 } } },
+    div: { group: 'block', content: 'block+', attrs: { title: { default: null } } },
+    ordered: { group: 'block', content: 'block+' },
+    table: { group: 'block', content: 'inline*', attrs: { width: { default: null }, colpercents: { default: null }, align: { default: null } } },
     text: { group: 'inline' },
   },
 });
 
 let ids = 0;
 
-// one block per line: '# ' starts a heading, '= ' a table, and '> ' puts a paragraph in a div
+// one block per line: '# ' and '## ' start a heading, '= ' a table, '=> ' a table with an alignment, and '> '
+// puts a paragraph in a div ('>title> ' in a div with a title, and '1. ' in an ordered list)
 function readDoc(lines: string[], tableAttrs: Attrs = { colpercents: [1] }) {
   const paragraph = (text: string) => schema.node('paragraph', null, text ? [schema.text(text)] : []);
   const blocks: ProsemirrorNode[] = [];
   let quoted: ProsemirrorNode[] = [];
+  let quotePrefix: string | undefined;
   for (const line of [...lines, null]) {
-    if (line?.startsWith('> ')) {
-      quoted.push(paragraph(line.slice(2)));
-      continue;
-    }
-    if (quoted.length) {
-      blocks.push(schema.node('div', null, quoted));
+    const prefix = line?.match(/^(>(\w+>)?|1\.) /)?.[0];
+    if (quoted.length && prefix !== quotePrefix) {
+      blocks.push(quotePrefix === '1. '
+        ? schema.node('ordered', null, quoted)
+        : schema.node('div', { title: quotePrefix!.slice(1, -2) || null }, quoted));
       quoted = [];
     }
-    if (line?.startsWith('# ')) {
-      blocks.push(schema.node('heading', { navigation_id: String(ids++) }, [schema.text(line.slice(2))]));
-    } else if (line?.startsWith('= ')) {
-      blocks.push(schema.node('table', tableAttrs, [schema.text(line.slice(2))]));
+    if (prefix) {
+      quotePrefix = prefix;
+      quoted.push(paragraph(line!.slice(prefix.length)));
+      continue;
+    }
+    const [, marker, text] = line?.match(/^(#+|=>?) (.*)$/) ?? [];
+    if (marker?.startsWith('#')) {
+      blocks.push(schema.node('heading', { navigation_id: String(ids++), level: marker.length }, [schema.text(text)]));
+    } else if (marker) {
+      blocks.push(schema.node('table', { ...tableAttrs, align: marker === '=>' ? 'right' : null }, [schema.text(text)]));
     } else if (line !== null) {
       blocks.push(paragraph(line));
     }
@@ -54,15 +62,23 @@ function readDoc(lines: string[], tableAttrs: Attrs = { colpercents: [1] }) {
   return schema.node('doc', null, [schema.node('body', null, blocks), schema.node('notes')]);
 }
 
-const prefixes: Record<string, string> = { heading: '# ', table: '= ' };
+function prefix({ type, attrs }: ProsemirrorNode) {
+  switch (type.name) {
+    case 'heading': return '#'.repeat(attrs.level) + ' ';
+    case 'table': return attrs.align ? '=> ' : '= ';
+    case 'div': return attrs.title ? `>${attrs.title}> ` : '> ';
+    case 'ordered': return '1. ';
+    default: return '';
+  }
+}
 
 function lines(doc: ProsemirrorNode) {
   const result: string[] = [];
   doc.firstChild!.forEach(block => {
-    if (block.type.name === 'div') {
-      block.forEach(child => result.push('> ' + child.textContent));
+    if (!block.inlineContent) {
+      block.forEach(child => result.push(prefix(block) + child.textContent));
     } else {
-      result.push((prefixes[block.type.name] ?? '') + block.textContent);
+      result.push(prefix(block) + block.textContent);
     }
   });
   return result;
@@ -97,6 +113,7 @@ function editor(...content: string[]) {
       dispatch(tr.setMeta('addToHistory', false));
       return tr;
     },
+    tableWidth: () => state.doc.firstChild!.children.find(node => node.type.name === 'table')?.attrs.width,
     // lines of the doc, with '|' at both ends of the selection
     lines: () => {
       const { from, to, empty } = state.selection;
@@ -128,6 +145,36 @@ test('the cursor stays in its text when words on both sides of it in a paragraph
   const view = editor('alpha beta gam|ma delta epsilon');
   view.editOutside('first beta gamma delta last');
   assert.deepEqual(view.lines(), ['first beta gam|ma delta last']);
+});
+
+for (const [name, content, edited, cursorLine] of [
+  ['the title of its div changes', ['>One> te|xt', '>One> more', 'end'], ['>Two> text', '>Two> more', 'end'], '>Two> te|xt'],
+  ['the title and the text of its div change', ['>One> te|xt', '>One> more'], ['>Two> text', '>Two> other'], '>Two> te|xt'],
+  ['the level of its heading changes', ['# Ti|tle', 'end'], ['## Title', 'end'], '## Ti|tle'],
+  ['its heading becomes a paragraph', ['# Ti|tle', 'end'], ['Title', 'end'], 'Ti|tle'],
+  ['its div becomes a list', ['> te|xt', '> more', 'end'], ['1. text', '1. more', 'end'], '1. te|xt'],
+] as Array<[string, string[], string[], string]>) {
+  test(`the cursor stays in its text when ${name}`, () => {
+    const view = editor(...content);
+    view.editOutside(...edited);
+    assert.deepEqual(view.lines().filter(line => line.includes('|')), [cursorLine]);
+    assert.deepEqual(view.lines().map(line => line.replace('|', '')), edited);
+  });
+}
+
+test('undo removes what was typed in a div although its title changes', () => {
+  const view = editor('>One> text|', 'end');
+  view.type(' typed');
+  view.editOutside('>Two> text typed', 'end');
+  view.undo();
+  assert.deepEqual(view.lines(), ['>Two> text|', 'end']);
+});
+
+test('a table keeps its width when its alignment changes', () => {
+  const view = editor('= table', 'end|');
+  view.editOutside('=> table', 'end');
+  assert.deepEqual(view.lines(), ['=> table', 'end|']);
+  assert.equal(view.tableWidth(), 500);
 });
 
 test('the selection is kept', () => {
@@ -194,7 +241,7 @@ test('random edits give the edited doc', () => {
   let seed = 1;
   const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   const word = () => ['alpha', 'beta', 'gamma', 'alpha beta', 'beta beta'][random(5)];
-  const line = () => ['', '', '# ', '> '][random(4)] + word() + (random(3) ? '' : ' ' + word());
+  const line = () => ['', '', '# ', '> ', '## ', '>One> ', '1. ', '= ', '=> '][random(9)] + word() + (random(3) ? '' : ' ' + word());
   for (let run = 0; run < 2000; run++) {
     const content = Array.from({ length: 1 + random(8) }, line);
     const edited = [...content];

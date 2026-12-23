@@ -6,7 +6,7 @@
 
 import { diff_match_patch, DIFF_DELETE, DIFF_INSERT } from 'diff-match-patch';
 
-import { Fragment, Node as ProsemirrorNode } from 'prosemirror-model';
+import { Attrs, Fragment, Node as ProsemirrorNode } from 'prosemirror-model';
 import { EditorState, Transaction } from 'prosemirror-state';
 import { ReplaceStep, StepMap } from 'prosemirror-transform';
 
@@ -22,6 +22,9 @@ interface DocChange {
   to: number;
   newFrom: number;
   newTo: number;
+  // set if the node at 'from' has another type or other attributes in the other version. changes
+  // to its content are separate, so that the cursor stays in the node
+  markup?: { node: ProsemirrorNode; newNode: ProsemirrorNode };
 }
 
 // transaction that applies an edit made outside the editor. it replaces only what the edit
@@ -35,37 +38,77 @@ export function externalEditTransaction(
   currentAsRead: ProsemirrorNode,
   editedDoc: ProsemirrorNode,
 ): Transaction {
-  const replaceStep = (change: DocChange, from: number, to: number) =>
-    new ReplaceStep(from, to, editedDoc.slice(change.newFrom, change.newTo));
-
-  // apply the changes at their positions in the current doc (from the end,
-  // so that they don't affect the positions of the changes before them)
+  // apply the changes at their positions in the current doc
   const currentPositions = new StepMap(
-    docChanges(currentAsRead, state.doc, [...kGeneratedAttrs, ...kTableSizeAttrs]).flatMap(
-      ({ from, to, newFrom, newTo }) => [from, to - from, newTo - newFrom],
-    ),
+    docChanges(currentAsRead, state.doc, [...kGeneratedAttrs, ...kTableSizeAttrs])
+      .filter(change => !change.markup)
+      .flatMap(({ from, to, newFrom, newTo }) => [from, to - from, newTo - newFrom]),
   );
   const tr = state.tr;
-  const applied = docChanges(currentAsRead, editedDoc)
-    .reverse()
-    .every(change => {
-      // replace a space that markdown can't hold if the change is right next to it, but keep an empty paragraph
-      const side = (pos: number) => (currentAsRead.resolve(pos).parent.inlineContent ? 1 : -1);
-      const from = currentPositions.mapResult(change.from, -side(change.from));
-      const to = currentPositions.mapResult(change.to, side(change.to));
-      const step = replaceStep(change, from.pos, Math.max(from.pos, to.pos));
-      return !from.deleted && !to.deleted && !tr.maybeStep(step).failed;
-    });
+  const applied = applyChanges(tr, docChanges(currentAsRead, editedDoc), editedDoc, change => {
+    if (change.markup) {
+      const pos = currentPositions.map(change.from);
+      return { from: pos, to: pos };
+    }
+    // replace a space that markdown can't hold if the change is right next to it, but keep an empty paragraph
+    const side = (pos: number) => (currentAsRead.resolve(pos).parent.inlineContent ? 1 : -1);
+    const from = currentPositions.mapResult(change.from, -side(change.from));
+    const to = currentPositions.mapResult(change.to, side(change.to));
+    return from.deleted || to.deleted ? undefined : { from: from.pos, to: Math.max(from.pos, to.pos) };
+  });
   if (applied) {
     return tr;
   }
 
   // the edit changed the very content that markdown can't hold, so replace that too
   const fullTr = state.tr;
-  docChanges(state.doc, editedDoc)
-    .reverse()
-    .forEach(change => fullTr.step(replaceStep(change, change.from, change.to)));
-  return fullTr;
+  if (applyChanges(fullTr, docChanges(state.doc, editedDoc), editedDoc, change => change)) {
+    return fullTr;
+  }
+
+  // the changes don't fit the schema one by one, so replace the whole body
+  return state.tr.replaceWith(1, 1 + state.doc.firstChild!.content.size, editedDoc.firstChild!.content);
+}
+
+// apply changes from the end, so that they don't affect the positions of the changes before
+// them (returns false if a change can't be applied)
+function applyChanges(
+  tr: Transaction,
+  changes: DocChange[],
+  editedDoc: ProsemirrorNode,
+  currentRange: (change: DocChange) => { from: number; to: number } | undefined,
+) {
+  return changes.reverse().every(change => {
+    const range = currentRange(change);
+    if (!range) {
+      return false;
+    }
+    if (change.markup) {
+      return applyMarkup(tr, range.from, change.markup, editedDoc.nodeAt(change.newFrom)!.attrs);
+    }
+    const step = new ReplaceStep(range.from, range.to, editedDoc.slice(change.newFrom, change.newTo));
+    return !tr.maybeStep(step).failed;
+  });
+}
+
+function applyMarkup(tr: Transaction, pos: number, { node, newNode }: Required<DocChange>['markup'], editedAttrs: Attrs) {
+  const current = tr.doc.nodeAt(pos);
+  if (current?.type !== node.type) {
+    return false;
+  }
+  // set only the attributes that the edit changed, as markdown can't hold all of them (e.g. the size of a table)
+  const attrs: Record<string, unknown> = { ...(newNode.type === node.type ? current.attrs : editedAttrs) };
+  for (const name of Object.keys(newNode.attrs)) {
+    if (!node.hasMarkup(node.type, { ...node.attrs, [name]: newNode.attrs[name] }, node.marks)) {
+      attrs[name] = editedAttrs[name];
+    }
+  }
+  try {
+    tr.setNodeMarkup(pos, newNode.type, attrs, newNode.marks);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // changes to the body of a doc (the notes follow from the footnotes in the body)
@@ -127,30 +170,42 @@ function nodesChanges(
     });
   }
   const [node, newNode] = [nodes[0], newNodes[0]];
-  if (nodes.length === 1 && newNodes.length === 1 && node.sameMarkup(newNode) && !node.inlineContent) {
-    return contentChanges(node, newNode, pos + 1, newPos + 1);
-  }
-
-  if (nodes.length === 1 && newNodes.length === 1 && node.sameMarkup(newNode)) {
-    const changes = textChanges(node.content, newNode.content, pos + 1, newPos + 1);
-    if (changes) {
-      return changes;
-    }
+  if (nodes.length === 1 && newNodes.length === 1 && canKeepContent(node, newNode)) {
+    const markup = node.sameMarkup(newNode)
+      ? []
+      : [{ from: pos, to: pos, newFrom: newPos, newTo: newPos, markup: { node, newNode } }];
+    const changes = node.inlineContent
+      ? textChanges(node.content, newNode.content, pos + 1, newPos + 1)
+      : contentChanges(node, newNode, pos + 1, newPos + 1);
+    return [...markup, ...changes];
   }
   return fragmentChanges(Fragment.from(nodes), Fragment.from(newNodes), pos, newPos);
 }
 
+// whether the edit can have made newNode from node, rather than have replaced it
+function canKeepContent(node: ProsemirrorNode, newNode: ProsemirrorNode) {
+  if (node.isLeaf || newNode.isLeaf) {
+    return false;
+  }
+  return node.type === newNode.type || (
+    node.inlineContent === newNode.inlineContent &&
+    !node.type.spec.code && !newNode.type.spec.code &&
+    textWithoutSpaces(node) === textWithoutSpaces(newNode) &&
+    newNode.type.validContent(node.content)
+  );
+}
+
 // changes to the content of a textblock, so that changes on both sides of the cursor don't include it
-// (undefined if the positions in the content don't match the characters of its text)
 function textChanges(
   content: Fragment,
   newContent: Fragment,
   pos: number,
   newPos: number,
-): DocChange[] | undefined {
+): DocChange[] {
   const [text, newText] = [content, newContent].map(fragment => fragment.textBetween(0, fragment.size, '', '\ufffc'));
   if (text.length !== content.size || newText.length !== newContent.size) {
-    return undefined;
+    // the positions in the content don't match the characters of its text
+    return fragmentChanges(content, newContent, pos, newPos);
   }
   const differ = new diff_match_patch();
   const diff = differ.diff_main(text, newText);

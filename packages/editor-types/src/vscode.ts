@@ -51,7 +51,8 @@ export interface VSCodeVisualEditor {
   getSlideIndex: () => Promise<number>;
   getActiveBlockContext: () => Promise<CodeViewActiveBlockContext | null>;
   setBlockSelection: (context: CodeViewActiveBlockContext, action: CodeViewSelectionAction) => Promise<void>;
-  applyExternalEdit: (markdown: string) => Promise<void>;
+  // resolves once the edit is shown, with the markdown that the editor writes for it (or with null if it isn't shown)
+  applyExternalEdit: (markdown: string) => Promise<string | null>;
   prefsChanged: (prefs: Prefs) => Promise<void>;
   imageChanged: (file: string) => Promise<void>;
 }

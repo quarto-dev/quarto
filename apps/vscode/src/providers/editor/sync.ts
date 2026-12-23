@@ -4,7 +4,9 @@
  * Copyright (C) 2022-2026 by Posit Software, PBC
  */
 
-import { TextDocument, TextEdit, workspace, WorkspaceEdit, Range } from "vscode";
+import path from "node:path";
+
+import { TextDocument, TextEdit, window, workspace, WorkspaceEdit, Range } from "vscode";
 import { JsonRpcRequestTransport } from "core";
 
 import { editorSourceJsonRpcServer } from "editor-core";
@@ -21,8 +23,8 @@ pending edits on save)
 
 For the visual editor syncing to external changes:
 
-1) Only accept external edits when NOT focused (once the visual editor is focused it
-   is the definitive source of changes to the document)
+1) Only accept external edits when the visual editor has no edits that the document
+   doesn't show yet (otherwise the visual editor's edits win and are written over them)
 
 2) These external edits are throttled by 1 second so we don't get constant (expensive)
    refreshing of the visual editor when users type in the text editor.
@@ -46,6 +48,14 @@ export interface EditorSyncManager {
   onDocumentChanged: () => Promise<void>;
   onDocumentSaving: () => Promise<TextEdit[]>;
   onDocumentSaved: () => Promise<void>;
+  dispose: () => void;
+}
+
+// an update from the visual editor
+interface VisualEdit {
+  number: number;
+  state: unknown;
+  markdown?: Promise<string>;
 }
 
 // sync the document model w/ the visual editor
@@ -56,32 +66,99 @@ export function editorSyncManager(
   navigation?: XRef | number
 ): EditorSyncManager {
 
-  // state: an update from the visual editor that we have yet to apply. we don't
+  // state: an update from the visual editor that the document doesn't show yet. we don't
   // apply these on every keystoke b/c they are expensive. we poll to apply these
   // udpates periodically and also apply them immediately on save and when the
-  // visual editor instructs us to do so (e.g. when it loses focus)
-  let pendingVisualEdit: unknown | undefined;
+  // visual editor instructs us to do so (e.g. when it loses focus). we keep the
+  // update until the document shows it, as vscode can discard a save's edits
+  let pendingVisualEdit: VisualEdit | undefined;
+  let visualEdits = 0;
 
-  // state: don't propagate the next model change we get to the visual editor
-  // (as the change actually resulted from a visual editor sync)
-  let supressNextUpdate = false;
+  // state: the (normalized) markdown last written by or sent to the visual editor, and the
+  // update it was written from (document changes to this markdown are not propagated to
+  // the visual editor, and they complete the pending edit if it is this update)
+  let syncedMarkdown: string | undefined;
+  let syncedVisualEdit: VisualEdit | undefined;
 
-  // collect a pending edit, converting it to markdown and setting the supressNextUpdate bit
-  // if we fail get the markdown then we neither clear the pending edit nor supress the update
+  // state: the number of the newest update that was converted (the conversion of an older one can finish later)
+  let convertedNumber = 0;
+
+  // state: the (normalized) markdown for the doc in the visual editor when it was last in sync with
+  // the document. an update with this markdown has no change that the document can show (e.g. a space
+  // at the end of a paragraph), so it isn't written over an external edit
+  let visualMarkdown: string | undefined;
+
+  // state: whether the last attempt to convert a pending edit to markdown failed
+  let conversionFailed = false;
+
+  // the document shows the synced markdown
+  const onMarkdownSynced = () => {
+    if (syncedVisualEdit) {
+      visualMarkdown = syncedMarkdown;
+    }
+    if (pendingVisualEdit === syncedVisualEdit) {
+      pendingVisualEdit = undefined;
+    }
+  };
+
+  // show the document in the visual editor
+  const sendDocument = async () => {
+    const markdown = normalizeMarkdown(document.getText());
+    syncedMarkdown = markdown;
+    syncedVisualEdit = undefined;
+    const previousNumber = convertedNumber;
+    const shownMarkdown = await visualEditor.applyExternalEdit(markdown);
+    // an update that was converted since then is newer
+    if (shownMarkdown !== null && convertedNumber === previousNumber) {
+      visualMarkdown = normalizeMarkdown(shownMarkdown);
+    }
+  };
+
+  // collect a pending edit, converting it to markdown and recording it as synced
+  // (returns undefined if there is nothing to write to the document)
   const collectPendingVisualEdit = async (): Promise<string | undefined> => {
     if (pendingVisualEdit) {
-      const state = pendingVisualEdit;
+      const edit = pendingVisualEdit;
       try {
-        pendingVisualEdit = undefined;
-        const markdown = await visualEditor.getMarkdownFromState(state);
-        supressNextUpdate = true;
+        // polls and saves share the conversion
+        edit.markdown ??= visualEditor.getMarkdownFromState(edit.state);
+        const markdown = await edit.markdown;
+        conversionFailed = false;
+        // the document shows this edit (or a later one) by now
+        if (!pendingVisualEdit || edit.number < convertedNumber) {
+          return undefined;
+        }
+        convertedNumber = edit.number;
+        const normalized = normalizeMarkdown(markdown);
+        if (normalized === visualMarkdown && normalized !== normalizeMarkdown(document.getText())) {
+          // only the document changed
+          if (pendingVisualEdit === edit) {
+            pendingVisualEdit = undefined;
+            void sendDocument();
+          }
+          return undefined;
+        }
+        syncedMarkdown = normalized;
+        syncedVisualEdit = edit;
+        if (syncedMarkdown === normalizeMarkdown(document.getText())) {
+          onMarkdownSynced();
+          return undefined;
+        }
         return markdown;
       } catch (error) {
-        if (pendingVisualEdit === undefined) {
-          pendingVisualEdit = state;
-        }
+        // try again next time
+        edit.markdown = undefined;
         const message = error instanceof Error ? error.message : JSON.stringify(error);
         console.log("Error getting visual editor markdown: " + message);
+        // the pending edit now keeps external edits out of the visual editor, so tell the user
+        if (!conversionFailed) {
+          conversionFailed = true;
+          void window.showWarningMessage(
+            `Your latest edits in the visual editor can't be converted to Markdown, so they are not in ` +
+            `${path.basename(document.fileName)} yet. Until they are, the visual editor doesn't show ` +
+            `changes made to the file outside it, and will overwrite them.`
+          );
+        }
         return undefined;
       }
     } else {
@@ -92,14 +169,25 @@ export function editorSyncManager(
   // collect and apply any pending edit by updating the document
   const collectAndApplyPendingVisualEdit = async () => {
     const markdown = await collectPendingVisualEdit();
-    if (markdown) {
+    if (markdown !== undefined) {
       await updateWorkspaceDocument(document, markdown);
     }
   };
 
   // periodically collect and apply pending edits. note that we also
-  // collect and apply automatically when a save occurs
-  setInterval(collectAndApplyPendingVisualEdit, 2000);
+  // collect and apply automatically when a save occurs. skip a poll if
+  // the last one still runs, so that slow conversions don't pile up
+  let polling = false;
+  const poll = setInterval(async () => {
+    if (!polling) {
+      polling = true;
+      try {
+        await collectAndApplyPendingVisualEdit();
+      } finally {
+        polling = false;
+      }
+    }
+  }, 2000);
 
   return {
 
@@ -121,6 +209,8 @@ export function editorSyncManager(
       }
 
       const editorMarkdown = await visualEditor.init(markdown, initialNav);
+      syncedMarkdown = normalizeMarkdown(editorMarkdown || markdown);
+      visualMarkdown = editorMarkdown === null ? undefined : syncedMarkdown;
       if (editorMarkdown && (editorMarkdown !== document.getText())) {
         await updateWorkspaceDocument(document, editorMarkdown);
       }
@@ -128,21 +218,22 @@ export function editorSyncManager(
 
     // notification that the visual editor changed (enque the change)
     onVisualEditorChanged: async (state: unknown) => {
-      pendingVisualEdit = state;
+      pendingVisualEdit = { number: ++visualEdits, state };
     },
 
     // flush
     flushPendingUpdates: collectAndApplyPendingVisualEdit,
 
-    // notification that the document changed, let the visual editor
-    // know about the change unless the next update is supressed. note that
-    // the visual editor will throttle these changes internally (and
-    // apply them immediately when it receives focus)
+    // notification that the document changed, let the visual editor know about
+    // the change unless it is synced already or the visual editor has a pending
+    // edit (which will be written over the change). note that the visual editor
+    // will throttle these changes internally
     onDocumentChanged: async () => {
-      if (supressNextUpdate) {
-        supressNextUpdate = false;
-      } else {
-        await visualEditor.applyExternalEdit(document.getText());
+      const markdown = normalizeMarkdown(document.getText());
+      if (markdown === syncedMarkdown) {
+        onMarkdownSynced();
+      } else if (!pendingVisualEdit) {
+        await sendDocument();
       }
     },
 
@@ -150,7 +241,7 @@ export function editorSyncManager(
     onDocumentSaving: async (): Promise<TextEdit[]> => {
       // attempt to collect pending edit
       const markdown = await collectPendingVisualEdit();
-      if (markdown) {
+      if (markdown !== undefined) {
         const edits: TextEdit[] = [];
         const editor = documentEditor(edits);
         updateDocument(editor, document, markdown);
@@ -165,11 +256,18 @@ export function editorSyncManager(
     // called b/c vscode deems that it is running for too long)
     onDocumentSaved: async (): Promise<void> => {
       collectAndApplyPendingVisualEdit();
-    }
+    },
+
+    // the visual editor was closed
+    dispose: () => clearInterval(poll)
   };
 }
 
-
+// the visual editor's markdown has LF line endings and no newline at the end, but a document
+// can have CRLF line endings, and saving it can add or remove newlines at the end
+function normalizeMarkdown(markdown: string) {
+  return markdown.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+}
 
 
 interface DocumentEditor {

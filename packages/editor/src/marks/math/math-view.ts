@@ -16,7 +16,7 @@ import { getMarkRange, getMarkAttrs } from '../../api/mark';
 
 import { MathType } from '../../api/math';
 import { EditorMath, EditorUI } from '../../api/ui-types';
-import { kSetMarkdownTransaction, kThemeChangedTransaction } from '../../api/transaction';
+import { isExternalEdit, kSetMarkdownTransaction, kThemeChangedTransaction } from '../../api/transaction';
 import { attrEditDecorationWidget } from '../../api/attr_edit/attr_edit-decoration';
 import { EditorFormat } from '../../api/format';
 import { editMathAttributes, editMathAttributesEnabled } from './math-commands';
@@ -143,7 +143,12 @@ function mathViewPlugin(schema: Schema, format: EditorFormat, ui: EditorUI, math
       },
     },
 
-    appendTransaction: (_transactions: readonly Transaction[], oldState: EditorState, newState: EditorState) => {
+    appendTransaction: (transactions: readonly Transaction[], oldState: EditorState, newState: EditorState) => {
+      // an edit made outside the editor can move the selection, but that isn't navigation
+      if (isExternalEdit(transactions)) {
+        return null;
+      }
+
       // not currently in math
       if (!getMarkRange(newState.selection.$from, schema.marks.math) && newState.selection.from > 0) {
         // did we end up just to the right of math? if so check for navigation from a distance

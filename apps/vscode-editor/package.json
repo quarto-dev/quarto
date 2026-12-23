@@ -16,7 +16,8 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "tsc --noEmit && vite build --mode=development",
-    "lint": "eslint src"
+    "test": "node --import tsx --import ./test/stubs.cts --test test/*.test.cts",
+    "lint": "eslint src test"
   },
   "dependencies": {
     "@fluentui/react-components": "^9.75.3",

@@ -243,7 +243,8 @@ export const Editor : React.FC<EditorProps> = (props) => {
     async setMarkdown(
       markdown: string, 
       options: PandocWriterOptions, 
-      emitUpdate: boolean
+      emitUpdate: boolean,
+      canApplyExternalEdit?: () => boolean
     ) {
 
       // ensure that there is some content
@@ -265,7 +266,10 @@ export const Editor : React.FC<EditorProps> = (props) => {
 
       // attempt to set markdown
       const editor = editorRef.current!;
-      const result = await editor.setMarkdown(markdown, options, emitUpdate);
+      const result = await editor.setMarkdown(markdown, options, emitUpdate, canApplyExternalEdit);
+      if (!result) {
+        return null;
+      }
 
       // check for load error
       const kUnableToActivateVisualMode =  t('Unable to Activate Visual Mode');

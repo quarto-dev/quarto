@@ -13,9 +13,11 @@ import { sliceContentLength } from './slice';
 
 export const kPasteTransaction = 'paste';
 export const kSetMarkdownTransaction = 'setMarkdown';
+export const kExternalEditTransaction = 'externalEdit';
 export const kNoUpdateTransaction = 'noUpdateTransaction';
 export const kAddToHistoryTransaction = 'addToHistory';
 export const kFixupTransaction = 'docFixup';
+export const kNotInViewTransaction = 'notInView';
 export const kRestoreLocationTransaction = 'restoreLocation';
 export const kNavigationTransaction = 'navigationTransaction';
 export const kInsertSymbolTransaction = 'insertSymbol';
@@ -194,6 +196,15 @@ export function appendTransactionsPlugin(handlers: readonly AppendTransactionHan
         return undefined;
       }
     },
+  });
+}
+
+// did these transactions come from an edit made outside the editor? (this includes
+// changes that plugins append to the edit)
+export function isExternalEdit(transactions: readonly Transaction[]) {
+  return transactions.some(tr => {
+    const root: Transaction = tr.getMeta('appendedTransaction') || tr;
+    return !!root.getMeta(kExternalEditTransaction);
   });
 }
 

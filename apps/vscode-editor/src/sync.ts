@@ -145,13 +145,84 @@ export async function syncEditorToHost(
     editor.setMaxContentWidth(prefs.maxContentWidth, 22);
   }
 
-  // sync from text editor (throttled)
+  // whether the editor shows the document
+  let loaded = false;
+
+  // the newest external edit that the editor doesn't show yet
+  interface ExternalEdit { markdown: string, onFinished: (canonical: string | null) => void }
+  let externalEdit: ExternalEdit | undefined;
+  let applyingExternalEdit: ExternalEdit | undefined;
+  const replaceExternalEdit = (edit?: ExternalEdit) => {
+    // (an edit that is being applied can still be shown)
+    if (externalEdit !== applyingExternalEdit) {
+      externalEdit?.onFinished(null);
+    }
+    externalEdit = edit;
+  };
+
+  // count editor updates, and the updates the host had when it last collected markdown
+  let updates = 0;
+  let collectedUpdates = 0;
+
+  // visual editor => text editor (just send the state, host will call back for markdown)
+  const sendUpdate = () => {
+    updates++;
+    // the host writes this update over the external edit (or sends the edit again if
+    // the update doesn't change the markdown)
+    replaceExternalEdit();
+    return host.onEditorUpdated(editor.getStateJson());
+  };
+
+  // sync from text editor (throttled). applies one edit at a time, as the conversion of an older
+  // edit could finish last. waits while a dialog or a context menu is open, as these apply their
+  // change to the doc from before they opened
   const kThrottleDelayMs = 1000;
-  const receiveEdit = throttle((markdown) => {
-    editor.setMarkdown(markdown, writerOptions(), false)
-      .finally(() => {
-        // done
-      });
+  let failedExternalEdits = 0;
+  const applyExternalEdit = throttle(async () => {
+    if (externalEdit !== undefined && !applyingExternalEdit && !isDialogOpen()) {
+      const edit = applyingExternalEdit = externalEdit;
+      const previousUpdates = updates;
+      let applied = false;
+      try {
+        const result = await editor.setMarkdown(edit.markdown, writerOptions(), false, () => {
+          if (updates !== previousUpdates || isDialogOpen()) {
+            return false;
+          }
+          if (externalEdit === edit) {
+            externalEdit = undefined;
+          }
+          applied = true;
+          return true;
+        });
+        failedExternalEdits = 0;
+        if (applied) {
+          edit.onFinished(result?.canonical ?? null);
+          // without a result the editor shows a load error, as it doesn't support this content. don't write it back
+          loaded = loaded && !!result;
+        }
+      } catch (error) {
+        failedExternalEdits++;
+        // if the user made an update then the host writes it over the external edit. otherwise
+        // try again with the newest external edit, but only once if there is no newer one
+        if (updates === previousUpdates) {
+          externalEdit ??= edit;
+          if (externalEdit === edit && failedExternalEdits > 1) {
+            // the next update would write the old content over the edit, so don't let the user go on
+            replaceExternalEdit();
+            loaded = false;
+            editor.onLoadFailed(error);
+          }
+        }
+      }
+      applyingExternalEdit = undefined;
+      if (externalEdit !== edit) {
+        // no effect if the edit was shown
+        edit.onFinished(null);
+      }
+    }
+    if (externalEdit !== undefined) {
+      applyExternalEdit();
+    }
   }, kThrottleDelayMs, { leading: false, trailing: true});
 
   // setup communication channel for host
@@ -169,8 +240,9 @@ export async function syncEditorToHost(
           // focus editor
           editor.focus(navigation);
             
-          // visual editor => text editor (just send the state, host will call back for markdown)
-          editor.subscribe(UpdateEvent, () => host.onEditorUpdated(editor.getStateJson()));
+          // send updates to the host
+          loaded = true;
+          editor.subscribe(UpdateEvent, sendUpdate);
           editor.subscribe(StateChangeEvent, () => host.onEditorStateChanged(editor.getEditorSourcePos())); 
             
 
@@ -199,12 +271,14 @@ export async function syncEditorToHost(
       // apply theme
       applyDisplayPrefs();
 
-      // if markdown writing options changed then force a refresh
+      // if markdown writing options changed then force a refresh (unless that would
+      // write the current content over an external edit)
       const options = writerOptions();
-      if (prevOptions.wrap !== options.wrap ||
+      if (loaded && externalEdit === undefined && (
+          prevOptions.wrap !== options.wrap ||
           prevOptions.references?.location !== options.references?.location ||
-          prevOptions.references?.prefix !== options.references?.prefix) {
-        await host.onEditorUpdated(editor.getStateJson());
+          prevOptions.references?.prefix !== options.references?.prefix)) {
+        await sendUpdate();
         await host.flushEditorUpdates();      
       }
     },
@@ -222,13 +296,19 @@ export async function syncEditorToHost(
     },
 
     async applyExternalEdit(markdown: string) {
-      // only receive external text edits if we don't have focus (prevents circular updates)
-      if (!editor.hasFocus() && !window.document.hasFocus()) {
-        receiveEdit(markdown);
+      // only receive external text edits if the host has all of our updates
+      // (otherwise it writes them over the external edit)
+      if (updates !== collectedUpdates) {
+        return null;
       }
+      return new Promise<string | null>(onFinished => {
+        replaceExternalEdit({ markdown, onFinished });
+        applyExternalEdit();
+      });
     },
 
     async getMarkdownFromState(state: unknown): Promise<string> {
+      collectedUpdates = updates;
       const markdown = await editor.getMarkdownFromStateJson(state, writerOptions());
       return markdown;
     },
@@ -247,6 +327,10 @@ export async function syncEditorToHost(
 
   // let the host know we are ready
   await host.onEditorReady();  
+}
+
+function isDialogOpen() {
+  return document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
 }
 
 export enum EditorHostCommands {

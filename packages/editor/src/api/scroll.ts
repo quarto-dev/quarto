@@ -4,6 +4,7 @@
  * Copyright (C) 2022-2026 by Posit Software, PBC
  */
 
+import { Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { findDomRefAtPos, findParentNodeOfTypeClosestToPos } from 'prosemirror-utils';
 
@@ -64,4 +65,45 @@ export const kPmScrollContainer = 'pm-scroll-container';
 
 export function editorScrollContainer(container: HTMLElement) : HTMLElement {
   return (container.closest(`.${kPmScrollContainer}`)|| container) as HTMLElement;
+}
+
+// dispatch a transaction and keep the cursor (or if it's out of sight, the text at the top) at its place on
+// the screen. the browser's scroll anchoring can't do this if the transaction changes the doc in several
+// places, because prosemirror then reuses the elements of some blocks for other blocks.
+export function dispatchWithoutScrolling(view: EditorView, tr: Transaction) {
+  const place = ignoreErrors(() => placeOnScreen(view));
+  view.dispatch(tr);
+  if (place) {
+    ignoreErrors(() => {
+      // plugins can append changes that tr.mapping doesn't have, but the selection is mapped through them
+      const { selection, doc } = view.state;
+      const pos = place.atCursor ? selection.from : Math.min(tr.mapping.map(place.pos), doc.content.size);
+      place.container.scrollTop += view.coordsAtPos(pos).top - place.top;
+    });
+  }
+}
+
+// the cursor's place on the screen (or if it's out of sight, the place of the text at the top)
+function placeOnScreen(view: EditorView) {
+  const { selection } = view.state;
+  // there is no editing root around the selection if the whole doc is selected. use the body then
+  const root = view.nodeDOM(editingRootNode(selection)?.pos ?? 0) as HTMLElement;
+  const container = editorScrollContainer(root);
+  const { left, width, top, bottom } = container.getBoundingClientRect();
+  const cursor = view.coordsAtPos(selection.from);
+  const atCursor = cursor.bottom > top && cursor.top < bottom;
+  const pos = atCursor
+    ? selection.from
+    : view.posAtCoords({ left: left + width / 2, top: top + 1 })?.pos ?? selection.from;
+  return { container, atCursor, pos, top: view.coordsAtPos(pos).top };
+}
+
+// a wrong scroll position is better than a transaction that isn't applied
+function ignoreErrors<T>(fn: () => T): T | undefined {
+  try {
+    return fn();
+  } catch (error) {
+    console.warn('Unable to keep the scroll position', error);
+    return undefined;
+  }
 }

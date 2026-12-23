@@ -10,6 +10,7 @@ import { Transaction } from 'prosemirror-state';
 import { findChildrenByType } from 'prosemirror-utils';
 
 import { PandocTokenType } from '../../api/pandoc';
+import { kNotInViewTransaction } from '../../api/transaction';
 
 import { CssAlignment } from './table-commands';
 
@@ -92,7 +93,7 @@ export function fixupTableWidths(view: EditorView) {
     const schema = tr.doc.type.schema;
 
     // don't do fixup if we aren't connected to the DOM
-    if (!view.dom || !view.dom.isConnected) {
+    if (!view.dom || !view.dom.isConnected || tr.getMeta(kNotInViewTransaction)) {
       return tr;
     }
 

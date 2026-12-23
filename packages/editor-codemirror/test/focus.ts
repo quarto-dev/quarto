@@ -5,8 +5,8 @@
  * packages/editor-codemirror/test` from the repository root, then open /focus.html.
  * Real DOM selection and focus behavior are required (not jsdom).
  */
-import { Schema } from "prosemirror-model";
-import { AllSelection, EditorState, NodeSelection, TextSelection } from "prosemirror-state";
+import { Node as ProsemirrorNode, Schema } from "prosemirror-model";
+import { AllSelection, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
 import { DecorationSet, EditorView } from "prosemirror-view";
 import { EditorView as CodeMirrorView } from "@codemirror/view";
 import { DispatchEvent, ExtensionContext } from "editor";
@@ -63,7 +63,14 @@ function fixture(nested = false, empty = false) {
   // Exercise the actual public focus implementation without initializing Pandoc.
   const focus = () => Editor.prototype.focus.call({ view, extensions,
     emitEvent: events.emit.bind(events) } as unknown as Editor);
-  return { view, cm, outside, focus, extensions, start: nested ? 16 : 15,
+  // apply changes (from the end of the doc to its start) like an edit made outside the editor
+  const editOutside = (...changes: Array<[from: number, to: number, nodes: ProsemirrorNode[]]>) => {
+    const tr = view.state.tr;
+    changes.forEach(([from, to, nodes]) => tr.replaceWith(from, to, nodes));
+    (Editor.prototype as unknown as { dispatchExternalEdit: (tr: Transaction) => void })
+      .dispatchExternalEdit.call({ view, extensions, focus }, tr);
+  };
+  return { view, cm, outside, focus, extensions, host, editOutside, start: nested ? 16 : 15,
     outerFocus: () => outerFocus,
     focusedDocs,
     destroy: () => { unsubscribeFocus(); view.destroy(); host.remove(); },
@@ -72,6 +79,17 @@ function fixture(nested = false, empty = false) {
 
 function assert(value: boolean, message: string) {
   if (!value) throw new Error(message);
+}
+// the chunk that has the focus, with '|' at its cursor
+function assertCursor(f: { host: HTMLElement }, text: string, lineWithCursor: string) {
+  const content = document.activeElement?.closest<HTMLElement>(".cm-content");
+  assert(!!content && f.host.contains(content), "no chunk has the focus");
+  const { doc, selection } = CodeMirrorView.findFromDOM(content!)!.state;
+  const { from, text: line } = doc.lineAt(selection.main.head);
+  const column = selection.main.head - from;
+  const actual = `${line.slice(0, column)}|${line.slice(column)}`;
+  assert(doc.toString() === text, `the focus is in the chunk "${doc}"`);
+  assert(actual === lineWithCursor, `the cursor is at "${actual}"`);
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 100));
 const results: string[] = [];
@@ -129,8 +147,58 @@ async function run() {
       results.push(`PASS ${name} fallback`);
     } finally { f.destroy(); }
   }
-  document.querySelector("#results")!.textContent = results.join("\n");
-  document.documentElement.dataset.result = "passed";
+  // the chunk is at f.start - 1, and its text is "alpha bravo\ncharlie delta"
+  const code = (text: string) => schema.node("code_block", null, schema.text(text));
+  const prose = (text: string) => schema.node("paragraph", null, schema.text(text));
+  const outsideEdits: Array<[string, (f: ReturnType<typeof fixture>) => void]> = [
+    ["another line of the chunk changes", f => {
+      f.editOutside([f.start, f.start + 5, [schema.text("changed")]]);
+      assertCursor(f, "alpha bravo\ncharlie delta".replace("alpha", "changed"), "charlie| delta");
+    }],
+    ["a chunk is inserted before and prose changes after", f => {
+      f.editOutside([f.start + 26, f.start + 39, [prose("changed after")]], [f.start - 1, f.start - 1, [code("inserted")]]);
+      assertCursor(f, "alpha bravo\ncharlie delta", "charlie| delta");
+    }],
+    ["the chunk is removed", f => {
+      f.editOutside([f.start - 1, f.start + 26, []]);
+      assert(f.view.hasFocus(), "the editor lost focus");
+    }],
+    ["the window doesn't have the focus until later", f => {
+      document.hasFocus = () => false;
+      let focused = 0;
+      f.host.addEventListener("focusin", () => focused++);
+      try {
+        f.editOutside([f.start + 26, f.start + 39, [prose("changed after")]], [f.start - 1, f.start - 1, [code("inserted")]]);
+        assert(focused === 0, "the editor took the focus from another window");
+      } finally {
+        delete (document as Partial<Document>).hasFocus;
+      }
+      window.dispatchEvent(new Event("focus"));
+      assertCursor(f, "alpha bravo\ncharlie delta", "charlie| delta");
+    }],
+    ["the focus is outside the editor", f => {
+      f.outside.focus();
+      f.editOutside([f.start, f.start + 5, [schema.text("changed")]]);
+      assert(document.activeElement === f.outside, "the editor took the focus");
+    }],
+  ];
+  const failures: string[] = [];
+  for (const [name, check] of outsideEdits) {
+    const f = fixture();
+    try {
+      f.focus();
+      f.cm.focus();
+      // the user puts the cursor after "charlie"
+      f.cm.dispatch({ selection: { anchor: 19 } });
+      await settle();
+      check(f);
+      results.push(`PASS outside edit: ${name}`);
+    } catch (error) {
+      failures.push(`FAIL outside edit: ${name}: ${(error as Error).message}`);
+    } finally { f.destroy(); }
+  }
+  document.querySelector("#results")!.textContent = [...results, ...failures].join("\n");
+  document.documentElement.dataset.result = failures.length ? "failed" : "passed";
 }
 run().catch(error => {
   document.querySelector("#results")!.textContent = [...results, `FAIL ${error.stack}`].join("\n");

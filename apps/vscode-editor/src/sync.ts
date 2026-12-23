@@ -168,26 +168,42 @@ export async function syncEditorToHost(
   // change to the doc from before they opened
   const kThrottleDelayMs = 1000;
   let applyingExternalEdit = false;
+  let failedExternalEdits = 0;
   const applyExternalEdit = throttle(async () => {
     if (externalEdit !== undefined && !applyingExternalEdit && !isDialogOpen()) {
       applyingExternalEdit = true;
       const markdown = externalEdit;
       const previousUpdates = updates;
+      let applied = false;
       try {
-        await editor.setMarkdown(markdown, writerOptions(), false, () => {
+        const result = await editor.setMarkdown(markdown, writerOptions(), false, () => {
           if (updates !== previousUpdates || isDialogOpen()) {
             return false;
           }
           if (externalEdit === markdown) {
             externalEdit = undefined;
           }
+          applied = true;
           return true;
         });
+        failedExternalEdits = 0;
+        if (applied && !result) {
+          // the editor shows a load error, as it doesn't support this content. don't write it back
+          loaded = false;
+        }
       } catch (error) {
-        // the next update would write the old content over the edit, so don't let the user go on
-        externalEdit = undefined;
-        loaded = false;
-        editor.onLoadFailed(error);
+        failedExternalEdits++;
+        // if the user made an update then the host writes it over the external edit. otherwise
+        // try again with the newest external edit, but only once if there is no newer one
+        if (updates === previousUpdates) {
+          externalEdit ??= markdown;
+          if (externalEdit === markdown && failedExternalEdits > 1) {
+            // the next update would write the old content over the edit, so don't let the user go on
+            externalEdit = undefined;
+            loaded = false;
+            editor.onLoadFailed(error);
+          }
+        }
       }
       applyingExternalEdit = false;
     }

@@ -113,7 +113,7 @@ async function openEditor(content: string[], options: Options = {}) {
   };
 
   // the visual editor. conversions take the next of the given delays, if any
-  const conversions = { delays: [] as number[], failing: false };
+  const conversions = { delays: [] as number[], failing: false, unsupported: false };
   const convert = async <T>(result: () => T) => {
     await sleep(conversions.delays.shift() ?? kConversionDelay);
     if (conversions.failing) {
@@ -135,6 +135,10 @@ async function openEditor(content: string[], options: Options = {}) {
         replaced += tr.docChanged ? 1 : 0;
         state = state.apply(tr);
       } else {
+        return null;
+      }
+      if (conversions.unsupported) {
+        loadError = new Error("unsupported content");
         return null;
       }
       return { canonical: writeMarkdown(state.doc) };
@@ -521,6 +525,59 @@ test("the visual editor stops with an error if an outside edit can't be converte
   void editor.changePrefs({ markdownWrap: "sentence" });
   await pass(3000);
   assert.deepEqual(editor.document(), ["one", "two", "three"]);
+});
+
+test("an outside edit is shown although its first conversion fails", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.conversions.failing = true;
+  editor.editOutside(append("three"));
+  await pass(1500);
+  editor.conversions.failing = false;
+  await pass(3000);
+  assert.equal(editor.loadError(), undefined);
+  assert.deepEqual(editor.shown(), ["|one", "two", "three"]);
+});
+
+test("the newest outside edit is shown when it arrives while the conversion of an older one fails", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.conversions.failing = true;
+  editor.conversions.delays = [600];
+  editor.editOutside(append("three"));
+  await pass(1200);
+  editor.editOutside(append("four"));
+  await pass(600);
+  editor.conversions.failing = false;
+  await pass(3000);
+  assert.equal(editor.loadError(), undefined);
+  assert.deepEqual(editor.shown(), ["|one", "two", "three", "four"]);
+});
+
+test("text typed while the conversion of an outside edit fails is kept", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.conversions.failing = true;
+  editor.conversions.delays = [600];
+  editor.editOutside(append("three"));
+  await pass(1200);
+  editor.type(" typed");
+  await pass(600);
+  editor.conversions.failing = false;
+  await pass(5000);
+  assert.equal(editor.loadError(), undefined);
+  assert.deepEqual(editor.shown(), ["one typed|", "two"]);
+  assert.deepEqual(editor.document(), ["one typed", "two"]);
+});
+
+test("nothing is written after an outside edit that the visual editor doesn't support", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.conversions.unsupported = true;
+  // the visual editor would write this without the space at the end
+  editor.editOutside(append("three "));
+  await pass(3000);
+  assert.ok(editor.loadError());
+  void editor.changePrefs({ markdownWrap: "sentence" });
+  await pass(5000);
+  assert.equal(editor.writes(), 0);
 });
 
 test("a changed markdown setting doesn't write old content over an outside edit", async () => {

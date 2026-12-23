@@ -76,6 +76,7 @@ import {
   kFixupTransaction,
   kAddToHistoryTransaction,
   kSetMarkdownTransaction,
+  kExternalEditTransaction,
   kNoUpdateTransaction,
   kNotInViewTransaction,
   kThemeChangedTransaction,
@@ -613,6 +614,7 @@ export class Editor  {
         this.loadTransaction(doc, false).doc,
       );
       tr.setMeta(kSetMarkdownTransaction, true);
+      tr.setMeta(kExternalEditTransaction, true);
       tr.setMeta(kAddToHistoryTransaction, false);
       tr.setMeta(kNoUpdateTransaction, true);
       this.dispatchExternalEdit(tr);

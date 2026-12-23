@@ -12,7 +12,7 @@ import { findParentNodeOfType } from 'prosemirror-utils';
 
 import { Extension } from '../api/extension';
 import { isList } from '../api/list';
-import { transactionsDocChanged } from '../api/transaction';
+import { isExternalEdit, transactionsDocChanged } from '../api/transaction';
 
 const extension: Extension = {
 
@@ -24,6 +24,11 @@ const extension: Extension = {
           
           // skip for selection-only changes
           if (!transactionsDocChanged(transactions)) {
+            return undefined;
+          }
+
+          // skip for changes that the user didn't make
+          if (isExternalEdit(transactions)) {
             return undefined;
           }
 

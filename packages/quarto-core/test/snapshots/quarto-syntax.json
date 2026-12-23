@@ -165,7 +165,7 @@
   "tokens": [
     {
       "type": "FrontMatter",
-      "range": "0:0-4:0",
+      "range": "0:0-3:3",
       "data": "---\ntitle: \"Fixture\"\nformat: html\n---"
     },
     {
@@ -226,7 +226,7 @@
     },
     {
       "type": "Para",
-      "range": "18:0-19:3"
+      "range": "18:0-18:33"
     },
     {
       "type": "Div",
@@ -250,7 +250,7 @@
     },
     {
       "type": "Para",
-      "range": "22:0-23:3"
+      "range": "22:0-22:13"
     },
     {
       "type": "Div",
@@ -265,7 +265,7 @@
     },
     {
       "type": "Para",
-      "range": "26:0-27:3"
+      "range": "26:0-26:19"
     },
     {
       "type": "Div",
@@ -292,11 +292,11 @@
     },
     {
       "type": "Para",
-      "range": "31:0-32:3"
+      "range": "31:0-31:30"
     },
     {
       "type": "Para",
-      "range": "33:0-34:4"
+      "range": "33:0-33:13"
     },
     {
       "type": "Para",
@@ -315,7 +315,7 @@
     },
     {
       "type": "Para",
-      "range": "39:0-40:3"
+      "range": "39:0-39:14"
     },
     {
       "type": "Math",
@@ -436,11 +436,11 @@
     },
     {
       "type": "Para",
-      "range": "98:0-99:10"
+      "range": "98:0-98:10"
     },
     {
       "type": "Para",
-      "range": "99:0-100:7"
+      "range": "99:0-99:10"
     },
     {
       "type": "Para",
@@ -452,7 +452,7 @@
     },
     {
       "type": "Para",
-      "range": "102:0-103:6"
+      "range": "102:0-102:6"
     },
     {
       "type": "Para",
@@ -508,7 +508,7 @@
     },
     {
       "type": "Para",
-      "range": "118:0-119:3"
+      "range": "118:0-118:29"
     },
     {
       "type": "Header",

@@ -326,7 +326,7 @@ class NoLinkRanges {
   public static compute(tokens: readonly Token[], document: Document): NoLinkRanges {
     const multiline = tokens
       .filter(t => (t.type === 'CodeBlock' || t.type === 'RawBlock' || isDisplayMath(t)))
-      .map(t => ({ type: t.type, range: [t.range.start.line, t.range.end.line] as [number, number] }));
+      .map(t => ({ type: t.type, range: [t.range.start.line, t.range.end.line + 1] as [number, number] }));
 
     const inlineRanges = new Map</* line number */ number, lsp.Range[]>();
     const text = document.getText();

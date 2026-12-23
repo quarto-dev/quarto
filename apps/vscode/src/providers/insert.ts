@@ -58,6 +58,13 @@ class InsertCodeCellCommand implements Command {
             to: "down",
             value: moveDown,
           });
+          // don't insert into text that directly follows the block
+          const lineBelow = block.range.end.line + 1;
+          if (lineBelow < doc.lineCount && !doc.lineAt(lineBelow).isEmptyOrWhitespace) {
+            await commands.executeCommand("cursorMove", {
+              to: "nextBlankLine",
+            });
+          }
         } else {
           // cursor is not in an executable block
           for (const executableBlock of tokens.filter(
@@ -148,14 +155,10 @@ async function splitCodeCell(editor: TextEditor, block: Token): Promise<boolean>
   }
   const fence = fenceMatch[1];
 
-  // locate the closing fence: the parsed range can end one line past it (when
-  // the next line has content)
+  // the block ends on its closing fence, unless that's missing
   const closingFenceRegex = new RegExp("^ {0,3}`{" + fence.length + ",}\\s*$");
-  let footerLine = Math.min(block.range.end.line, doc.lineCount - 1);
-  while (footerLine > headerLine && !closingFenceRegex.test(doc.lineAt(footerLine).text)) {
-    footerLine--;
-  }
-  if (footerLine <= headerLine) {
+  const footerLine = block.range.end.line;
+  if (footerLine <= headerLine || !closingFenceRegex.test(doc.lineAt(footerLine).text)) {
     // an unclosed fence parses to the end of the document
     return false;
   }

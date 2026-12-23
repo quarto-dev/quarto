@@ -2,6 +2,9 @@
 
 ## 1.143.0 (Unreleased)
 
+- Fixed code cells and display math extending to the line after them when no blank line follows. The background color, folding and the code sent to language servers now end at the closing fence (<https://github.com/quarto-dev/quarto/issues/447>).
+- Fixed expanding the selection (`editor.action.smartSelect.expand`) in and around code cells, which skipped the cell and its section.
+
 ## 1.142.0 (Release on 2026-12-22)
 
 - Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).

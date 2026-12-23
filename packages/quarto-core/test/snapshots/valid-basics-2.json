@@ -129,7 +129,7 @@
   "tokens": [
     {
       "type": "FrontMatter",
-      "range": "0:0-3:0",
+      "range": "0:0-2:3",
       "data": "---\nbibliography: references.bib\n---"
     },
     {
@@ -217,7 +217,7 @@
     },
     {
       "type": "Header",
-      "range": "41:0-42:112",
+      "range": "41:0-41:25",
       "attr": [
         "",
         [],
@@ -230,11 +230,11 @@
     },
     {
       "type": "Para",
-      "range": "42:0-43:2"
+      "range": "42:0-42:112"
     },
     {
       "type": "Math",
-      "range": "43:0-46:3",
+      "range": "43:0-45:2",
       "data": {
         "type": "DisplayMath",
         "text": "\na^2 + b^2 = c^2.\n"

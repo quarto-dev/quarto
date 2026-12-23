@@ -11,7 +11,7 @@ import { runInNewContext } from "node:vm";
 import { Position, Range } from "vscode-languageserver-types";
 
 import { Document } from "../src/document";
-import { mathRange } from "../src/markdown/cursor";
+import { isContentPosition, mathRange } from "../src/markdown/cursor";
 import { markdownitParser } from "../src/markdown/parsers/markdownit";
 
 function document(text: string): Document {
@@ -91,3 +91,26 @@ test("finds later display math and resets the search for repeated requests", () 
     );
   }
 });
+
+for (const [next, after] of [["a blank line", ["", "text"]], ["text", ["text"]]] as const) {
+  test(`finds display math followed by ${next} on each of its lines`, () => {
+    const mathOnLines = (...lines: string[]) => {
+      const doc = {
+        ...document(lines.join("\n")),
+        getText: (range?: Range) => range ? lines[range.start.line] : lines.join("\n"),
+      };
+      return lines.map((_, line) => mathRange(markdownitParser(), doc, Position.create(line, 0))?.math);
+    };
+    const none = after.map(() => undefined);
+    assert.deepEqual(mathOnLines("$$", "x", "$$", ...after), ["\nx\n", "\nx\n", "\nx\n", ...none]);
+    assert.deepEqual(mathOnLines("$$x$$", ...after), ["x", ...none]);
+  });
+
+  test(`finds no content in code followed by ${next}, up to the closing fence`, () => {
+    for (const fence of ["```{r}", "```{=html}"]) {
+      const doc = document([fence, "x", "```", ...after].join("\n"));
+      const content = [0, 1, 2, 3].map(line => isContentPosition(markdownitParser(), doc, Position.create(line, 0)));
+      assert.deepEqual(content, [false, false, false, true], fence);
+    }
+  });
+}

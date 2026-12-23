@@ -60,7 +60,10 @@ export function isContentPosition(parser: Parser, doc: Document, pos: Position) 
 
 function isMathBlockAtPosition(pos: Position) {
   return (token: Token) : token is TokenMath => {
-    return isDisplayMath(token) && posIsWithinToken(pos, token);
+    // math on a single line is left to inlineMathRange, which finds its exact range
+    return isDisplayMath(token) &&
+      token.range.end.line > token.range.start.line &&
+      posIsWithinToken(pos, token);
   }
 }
 
@@ -71,7 +74,7 @@ function isCodeBlockAtPosition(pos: Position) {
 }
 
 function posIsWithinToken(pos: Position, token: Token) {
-  return pos.line >= token.range.start.line && pos.line < token.range.end.line;
+  return pos.line >= token.range.start.line && pos.line <= token.range.end.line;
 }
 
 function isLatexCodeBlock(token: Token) {

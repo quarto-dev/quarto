@@ -302,6 +302,30 @@ suite("Insert Code Cell", function () {
       assert.ok(doc.getText().startsWith("```{python}\n1 + 1\n\nSome prose."));
       assert.strictEqual(countOccurrences(doc.getText(), "```{python}"), 2);
     });
+
+    for (const [file, above] of [
+      ["insert-test-math.qmd", "$$\nx\n$$\n"],
+      ["insert-test-math-text.qmd", "$$\nx\n$$\nSome\nprose.\n"],
+    ]) {
+      test(`Inserts a new cell below display math and text directly after it (${file})`, async function () {
+        const below = "More prose.\n\nEnd.\n";
+        const { doc, editor } = await openTestDocument(file, `${above}\n${below}`);
+
+        editor.selection = new vscode.Selection(1, 0, 1, 0);
+        await vscode.commands.executeCommand("quarto.insertCodeCell");
+
+        assert.strictEqual(doc.getText(), `${above}\n\`\`\`{tex}\n\n\`\`\`\n${below}`);
+      });
+    }
+
+    test("Inserts a new cell below an unclosed cell that ends the document", async function () {
+      const { doc, editor } = await openTestDocument("insert-test-unclosed-end.qmd", "```{python}\n1 + 1");
+
+      editor.selection = new vscode.Selection(1, 5, 1, 5);
+      await vscode.commands.executeCommand("quarto.insertCodeCell");
+
+      assert.strictEqual(doc.getText(), "```{python}\n1 + 1\n```{python}\n\n```");
+    });
   });
 
   suite("Language picker fallback", function () {

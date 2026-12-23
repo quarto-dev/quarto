@@ -545,8 +545,6 @@ function withJupyterParametersCell(
       if (parameters === undefined || isAboveParameters(parameters, cellRanges)) {
         return executeInlineCells(documentUri, cellRanges, executionMetadata);
       }
-      // by where the ranges start: a cell's range can end on the first line of
-      // the cell after it, when no blank line is between them
       const runsParameters = cellRanges.some((range) =>
         range.start.line >= parameters.range.start.line && range.start.line < parameters.range.end.line);
       if (!runsParameters && !(await tracker.isLoaded(parameters.code, true))) {

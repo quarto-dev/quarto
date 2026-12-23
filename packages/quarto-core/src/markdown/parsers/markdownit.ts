@@ -74,11 +74,14 @@ function parseDocument(
 
   // parse markdown and generate tokens
   const tokens: QToken[] = [];
-  const inputLines = lines(markdown);
+  // the same line breaks as in markdown-it, whose line numbers are used below
+  const inputLines = markdown.split(/\r\n?|\n/);
   const mdItTokens = md.parse(markdown, {});
 
+  // blocks end on their own last line, whether or not a blank line follows them
+  // (map[1] is the line after the block)
   const tokenRange = (map: [number, number]) => {
-    const endLine = map[1] > map[0] && !inputLines[map[1]]?.length ? map[1] - 1 : map[1];
+    const endLine = map[1] - 1;
     return makeRange(
       map[0], 
       0, 
@@ -95,10 +98,9 @@ function parseDocument(
     switch(token.type) {
       case "front_matter": {
         if (token.map) {
-          const endLine = lines(token.markup).length;
           tokens.push({
             type: "FrontMatter",
-            range: makeRange(0,0,endLine,0),
+            range: tokenRange([0, lines(token.markup).length]),
             attr: undefined,
             data: token.markup
           })
@@ -141,9 +143,13 @@ function parseDocument(
       case "bullet_list_open":
       case "ordered_list_open": {
         if (token.map) {
-          const map = token.map;
-          map[1]--;
-          tokens.push({ type: asQuartoTokenType(token.type), range: tokenRange(map), data: null });
+          // the map of a list includes the blank lines after it
+          const [start, end] = token.map;
+          let lineAfter = end;
+          while (/^[ \t]*$/.test(inputLines[lineAfter - 1])) {
+            lineAfter--;
+          }
+          tokens.push({ type: asQuartoTokenType(token.type), range: tokenRange([start, lineAfter]), data: null });
         } else {
           console.log(`${token.type} did not have map`);
         }

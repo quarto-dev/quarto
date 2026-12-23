@@ -113,9 +113,11 @@ async function openEditor(content: string[], options: Options = {}) {
   };
 
   // the visual editor. conversions take the next of the given delays, if any
-  const conversions = { delays: [] as number[], failing: false, unsupported: false };
+  const conversions = { delays: [] as number[], failing: false, unsupported: false, running: 0, mostRunning: 0 };
   const convert = async <T>(result: () => T) => {
+    conversions.mostRunning = Math.max(conversions.mostRunning, ++conversions.running);
     await sleep(conversions.delays.shift() ?? kConversionDelay);
+    conversions.running--;
     if (conversions.failing) {
       throw new Error("conversion failed");
     }
@@ -580,6 +582,142 @@ test("nothing is written after an outside edit that the visual editor doesn't su
   assert.equal(editor.writes(), 0);
 });
 
+test("an outside edit is shown although a space was typed just before it", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.type(" ");
+  await pass(100);
+  editor.editOutside(append("three"));
+  await pass(5000);
+  assert.deepEqual(editor.document(), ["one", "two", "three"]);
+  assert.deepEqual(editor.shown(), ["one |", "two", "three"]);
+});
+
+test("an outside edit is shown although a space is typed before it is applied", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.editOutside(append("three"));
+  await pass(500);
+  editor.type(" ");
+  await pass(8000);
+  assert.deepEqual(editor.document(), ["one", "two", "three"]);
+  assert.deepEqual(editor.shown(), ["one |", "two", "three"]);
+});
+
+test("a second outside edit is shown although a space was typed after the first", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  // the visual editor would write this without the space at the end
+  editor.editOutside(append("three "));
+  await pass(4000);
+  editor.type(" ");
+  await pass(100);
+  editor.editOutside(append("four"));
+  await pass(5000);
+  assert.deepEqual(editor.document(), ["one", "two", "three ", "four"]);
+  assert.deepEqual(editor.shown(), ["one |", "two", "three", "four"]);
+});
+
+test("an outside edit is shown although it is sent, and a space is typed, while an older one is applied", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.conversions.delays = [600];
+  editor.editOutside(append("three"));
+  await pass(1550);
+  editor.editOutside(append("four"));
+  await pass(200);
+  editor.type(" ");
+  await pass(8000);
+  assert.deepEqual(editor.document(), ["one", "two", "three", "four"]);
+  assert.deepEqual(editor.shown(), ["one |", "two", "three", "four"]);
+});
+
+test("a save keeps an outside edit although a space was typed just before it", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.type(" ");
+  await pass(100);
+  editor.editOutside(append("three"));
+  await pass(100);
+  void editor.save();
+  await pass(5000);
+  assert.deepEqual(editor.document(), ["one", "two", "three"]);
+  assert.deepEqual(editor.shown(), ["one |", "two", "three"]);
+});
+
+test("text typed before a space is kept when VS Code drops the write of the text", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.type(" typed");
+  await pass(100);
+  editor.conversions.delays = [1600];
+  void editor.save();
+  await pass(1000);
+  editor.type(" ");
+  await pass(8000);
+  assert.deepEqual(editor.document(), ["one typed", "two"]);
+});
+
+test("a slow conversion of older text doesn't replace newer text in the document", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.type(" older");
+  await pass(100);
+  editor.conversions.delays = [1500];
+  void editor.poll();
+  await pass(100);
+  editor.type(" newer");
+  await pass(100);
+  void editor.save();
+  await pass(500);
+  assert.deepEqual(editor.document(), ["one older newer", "two"]);
+  editor.type(" newest");
+  editor.conversions.delays = [5000, 5000, 5000];
+  for (let i = 0; i < 30; i++) {
+    await pass(100);
+    assert.deepEqual(editor.document(), ["one older newer", "two"]);
+  }
+  await pass(10000);
+  assert.deepEqual(editor.document(), ["one older newer newest", "two"]);
+});
+
+test("a slow conversion from before an outside edit doesn't replace the edit", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.type(" ");
+  await pass(100);
+  editor.conversions.delays = [6000];
+  void editor.poll();
+  await pass(100);
+  editor.type(" ");
+  await pass(100);
+  editor.editOutside(append("three"));
+  await pass(100);
+  void editor.save();
+  await pass(5500);
+  // still being converted when the first conversion finishes
+  editor.conversions.delays = [1000];
+  editor.type(" ");
+  for (let i = 0; i < 80; i++) {
+    await pass(100);
+    assert.deepEqual(editor.document(), ["one", "two", "three"]);
+  }
+  assert.deepEqual(editor.shown(), ["one   |", "two", "three"]);
+});
+
+test("polls and saves don't convert the same text more than once at a time", async () => {
+  const editor = await openEditor(["one", "two"]);
+  editor.clickAtEnd(0);
+  editor.type(" typed");
+  editor.conversions.delays = [5000];
+  editor.conversions.mostRunning = 0;
+  await pass(4000);
+  void editor.save();
+  await pass(4000);
+  assert.equal(editor.conversions.mostRunning, 1);
+  assert.deepEqual(editor.document(), ["one typed", "two"]);
+});
+
 test("a changed markdown setting doesn't write old content over an outside edit", async () => {
   const editor = await openEditor(["one", "two"]);
   editor.editOutside(append("three"));
@@ -628,6 +766,35 @@ test("random typing, saves, polls and outside edits lose no typed text", async (
     const expected = "one" + Array.from({ length: typed }, (_, i) => `t${i}.`).join("");
     assert.deepEqual(editor.shown().map(text => text.replace("|", "")), editor.document(), `run ${run}`);
     assert.deepEqual(editor.document(), [expected, "two last."], `run ${run}`);
+    editor.close();
+  }
+});
+
+test("random spaces, saves, polls and outside edits lose no outside edit", async () => {
+  let seed = 2;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let run = 0; run < 100; run++) {
+    const editor = await openEditor(["one", "two"], { eol: ["\n", "\r\n"][random(2)], insertFinalNewline: random(2) === 0 });
+    editor.clickAtEnd(0);
+    let last = "two";
+    for (let i = 0; i < 25; i++) {
+      const action = random(10);
+      if (action < 4) {
+        editor.type(" ");
+      } else if (action < 7) {
+        // the visual editor would write some of these without the space at the end
+        last = `two o${i}.${random(2) ? " " : ""}`;
+        editor.editOutside(replaceLast(last));
+      } else {
+        editor.conversions.delays = [random(3) ? 20 + random(400) : 1600 + random(4000)];
+        void (action < 9 ? editor.save() : editor.poll());
+      }
+      await pass(50 + random(random(4) ? 400 : 2500));
+    }
+    await pass(16000);
+    const trim = (content: string[]) => content.map(text => text.replace("|", "").trim());
+    assert.deepEqual(trim(editor.document()), ["one", last.trim()], `run ${run}`);
+    assert.deepEqual(trim(editor.shown()), ["one", last.trim()], `run ${run}`);
     editor.close();
   }
 });

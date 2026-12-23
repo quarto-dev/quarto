@@ -51,6 +51,13 @@ export interface EditorSyncManager {
   dispose: () => void;
 }
 
+// an update from the visual editor
+interface VisualEdit {
+  number: number;
+  state: unknown;
+  markdown?: Promise<string>;
+}
+
 // sync the document model w/ the visual editor
 export function editorSyncManager(
   document: TextDocument,
@@ -64,21 +71,46 @@ export function editorSyncManager(
   // udpates periodically and also apply them immediately on save and when the
   // visual editor instructs us to do so (e.g. when it loses focus). we keep the
   // update until the document shows it, as vscode can discard a save's edits
-  let pendingVisualEdit: unknown | undefined;
+  let pendingVisualEdit: VisualEdit | undefined;
+  let visualEdits = 0;
 
   // state: the (normalized) markdown last written by or sent to the visual editor, and the
   // update it was written from (document changes to this markdown are not propagated to
   // the visual editor, and they complete the pending edit if it is this update)
   let syncedMarkdown: string | undefined;
-  let syncedVisualEdit: unknown | undefined;
+  let syncedVisualEdit: VisualEdit | undefined;
+
+  // state: the number of the newest update that was converted (the conversion of an older one can finish later)
+  let convertedNumber = 0;
+
+  // state: the (normalized) markdown for the doc in the visual editor when it was last in sync with
+  // the document. an update with this markdown has no change that the document can show (e.g. a space
+  // at the end of a paragraph), so it isn't written over an external edit
+  let visualMarkdown: string | undefined;
 
   // state: whether the last attempt to convert a pending edit to markdown failed
   let conversionFailed = false;
 
   // the document shows the synced markdown
   const onMarkdownSynced = () => {
+    if (syncedVisualEdit) {
+      visualMarkdown = syncedMarkdown;
+    }
     if (pendingVisualEdit === syncedVisualEdit) {
       pendingVisualEdit = undefined;
+    }
+  };
+
+  // show the document in the visual editor
+  const sendDocument = async () => {
+    const markdown = normalizeMarkdown(document.getText());
+    syncedMarkdown = markdown;
+    syncedVisualEdit = undefined;
+    const previousNumber = convertedNumber;
+    const shownMarkdown = await visualEditor.applyExternalEdit(markdown);
+    // an update that was converted since then is newer
+    if (shownMarkdown !== null && convertedNumber === previousNumber) {
+      visualMarkdown = normalizeMarkdown(shownMarkdown);
     }
   };
 
@@ -86,22 +118,36 @@ export function editorSyncManager(
   // (returns undefined if there is nothing to write to the document)
   const collectPendingVisualEdit = async (): Promise<string | undefined> => {
     if (pendingVisualEdit) {
-      const state = pendingVisualEdit;
+      const edit = pendingVisualEdit;
       try {
-        const markdown = await visualEditor.getMarkdownFromState(state);
+        // polls and saves share the conversion
+        edit.markdown ??= visualEditor.getMarkdownFromState(edit.state);
+        const markdown = await edit.markdown;
         conversionFailed = false;
         // the document shows this edit (or a later one) by now
-        if (!pendingVisualEdit) {
+        if (!pendingVisualEdit || edit.number < convertedNumber) {
           return undefined;
         }
-        syncedMarkdown = normalizeMarkdown(markdown);
-        syncedVisualEdit = state;
+        convertedNumber = edit.number;
+        const normalized = normalizeMarkdown(markdown);
+        if (normalized === visualMarkdown && normalized !== normalizeMarkdown(document.getText())) {
+          // only the document changed
+          if (pendingVisualEdit === edit) {
+            pendingVisualEdit = undefined;
+            void sendDocument();
+          }
+          return undefined;
+        }
+        syncedMarkdown = normalized;
+        syncedVisualEdit = edit;
         if (syncedMarkdown === normalizeMarkdown(document.getText())) {
           onMarkdownSynced();
           return undefined;
         }
         return markdown;
       } catch (error) {
+        // try again next time
+        edit.markdown = undefined;
         const message = error instanceof Error ? error.message : JSON.stringify(error);
         console.log("Error getting visual editor markdown: " + message);
         // the pending edit now keeps external edits out of the visual editor, so tell the user
@@ -129,8 +175,19 @@ export function editorSyncManager(
   };
 
   // periodically collect and apply pending edits. note that we also
-  // collect and apply automatically when a save occurs
-  const poll = setInterval(collectAndApplyPendingVisualEdit, 2000);
+  // collect and apply automatically when a save occurs. skip a poll if
+  // the last one still runs, so that slow conversions don't pile up
+  let polling = false;
+  const poll = setInterval(async () => {
+    if (!polling) {
+      polling = true;
+      try {
+        await collectAndApplyPendingVisualEdit();
+      } finally {
+        polling = false;
+      }
+    }
+  }, 2000);
 
   return {
 
@@ -153,6 +210,7 @@ export function editorSyncManager(
 
       const editorMarkdown = await visualEditor.init(markdown, initialNav);
       syncedMarkdown = normalizeMarkdown(editorMarkdown || markdown);
+      visualMarkdown = editorMarkdown === null ? undefined : syncedMarkdown;
       if (editorMarkdown && (editorMarkdown !== document.getText())) {
         await updateWorkspaceDocument(document, editorMarkdown);
       }
@@ -160,7 +218,7 @@ export function editorSyncManager(
 
     // notification that the visual editor changed (enque the change)
     onVisualEditorChanged: async (state: unknown) => {
-      pendingVisualEdit = state;
+      pendingVisualEdit = { number: ++visualEdits, state };
     },
 
     // flush
@@ -175,8 +233,7 @@ export function editorSyncManager(
       if (markdown === syncedMarkdown) {
         onMarkdownSynced();
       } else if (!pendingVisualEdit) {
-        syncedMarkdown = markdown;
-        await visualEditor.applyExternalEdit(markdown);
+        await sendDocument();
       }
     },
 

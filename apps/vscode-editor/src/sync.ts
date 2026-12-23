@@ -149,7 +149,16 @@ export async function syncEditorToHost(
   let loaded = false;
 
   // the newest external edit that the editor doesn't show yet
-  let externalEdit: string | undefined;
+  interface ExternalEdit { markdown: string, onFinished: (canonical: string | null) => void }
+  let externalEdit: ExternalEdit | undefined;
+  let applyingExternalEdit: ExternalEdit | undefined;
+  const replaceExternalEdit = (edit?: ExternalEdit) => {
+    // (an edit that is being applied can still be shown)
+    if (externalEdit !== applyingExternalEdit) {
+      externalEdit?.onFinished(null);
+    }
+    externalEdit = edit;
+  };
 
   // count editor updates, and the updates the host had when it last collected markdown
   let updates = 0;
@@ -158,8 +167,9 @@ export async function syncEditorToHost(
   // visual editor => text editor (just send the state, host will call back for markdown)
   const sendUpdate = () => {
     updates++;
-    // the host writes this update over the external edit
-    externalEdit = undefined;
+    // the host writes this update over the external edit (or sends the edit again if
+    // the update doesn't change the markdown)
+    replaceExternalEdit();
     return host.onEditorUpdated(editor.getStateJson());
   };
 
@@ -167,45 +177,48 @@ export async function syncEditorToHost(
   // edit could finish last. waits while a dialog or a context menu is open, as these apply their
   // change to the doc from before they opened
   const kThrottleDelayMs = 1000;
-  let applyingExternalEdit = false;
   let failedExternalEdits = 0;
   const applyExternalEdit = throttle(async () => {
     if (externalEdit !== undefined && !applyingExternalEdit && !isDialogOpen()) {
-      applyingExternalEdit = true;
-      const markdown = externalEdit;
+      const edit = applyingExternalEdit = externalEdit;
       const previousUpdates = updates;
       let applied = false;
       try {
-        const result = await editor.setMarkdown(markdown, writerOptions(), false, () => {
+        const result = await editor.setMarkdown(edit.markdown, writerOptions(), false, () => {
           if (updates !== previousUpdates || isDialogOpen()) {
             return false;
           }
-          if (externalEdit === markdown) {
+          if (externalEdit === edit) {
             externalEdit = undefined;
           }
           applied = true;
           return true;
         });
         failedExternalEdits = 0;
-        if (applied && !result) {
-          // the editor shows a load error, as it doesn't support this content. don't write it back
-          loaded = false;
+        if (applied) {
+          edit.onFinished(result?.canonical ?? null);
+          // without a result the editor shows a load error, as it doesn't support this content. don't write it back
+          loaded = loaded && !!result;
         }
       } catch (error) {
         failedExternalEdits++;
         // if the user made an update then the host writes it over the external edit. otherwise
         // try again with the newest external edit, but only once if there is no newer one
         if (updates === previousUpdates) {
-          externalEdit ??= markdown;
-          if (externalEdit === markdown && failedExternalEdits > 1) {
+          externalEdit ??= edit;
+          if (externalEdit === edit && failedExternalEdits > 1) {
             // the next update would write the old content over the edit, so don't let the user go on
-            externalEdit = undefined;
+            replaceExternalEdit();
             loaded = false;
             editor.onLoadFailed(error);
           }
         }
       }
-      applyingExternalEdit = false;
+      applyingExternalEdit = undefined;
+      if (externalEdit !== edit) {
+        // no effect if the edit was shown
+        edit.onFinished(null);
+      }
     }
     if (externalEdit !== undefined) {
       applyExternalEdit();
@@ -285,10 +298,13 @@ export async function syncEditorToHost(
     async applyExternalEdit(markdown: string) {
       // only receive external text edits if the host has all of our updates
       // (otherwise it writes them over the external edit)
-      if (updates === collectedUpdates) {
-        externalEdit = markdown;
-        applyExternalEdit();
+      if (updates !== collectedUpdates) {
+        return null;
       }
+      return new Promise<string | null>(onFinished => {
+        replaceExternalEdit({ markdown, onFinished });
+        applyExternalEdit();
+      });
     },
 
     async getMarkdownFromState(state: unknown): Promise<string> {

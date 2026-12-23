@@ -39,9 +39,6 @@ updates:
       # Stays on the major of the oldest supported extension host's Node (22).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # @vscode/test-cli 0.0.15 doesn't support mocha 12.
-      - dependency-name: "mocha"
-        update-types: ["version-update:semver-major"]
       # typescript-eslint caps its typescript peer range at <6.1, and TS 7 has
       # no JS API yet.
       - dependency-name: "typescript"

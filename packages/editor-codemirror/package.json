@@ -11,7 +11,7 @@
     "@codemirror/lang-cpp": "^6.0.3",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-html": "^6.4.12",
-    "@codemirror/lang-java": "^6.0.2",
+    "@codemirror/lang-java": "^6.0.3",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-lezer": "^6.0.2",
@@ -27,7 +27,7 @@
     "@codemirror/lint": "^6.9.8",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
+    "@codemirror/view": "^6.44.3",
     "@replit/codemirror-vscode-keymap": "^6.0.2",
     "codemirror": "^6.0.2",
     "core": "*",
@@ -37,7 +37,7 @@
     "@quarto/_tidyverse-errors": "*",
     "@quarto/_mapped-string": "*",
     "@quarto/_annotated-json": "*",
-    "markdown-it": "^15.0.3",
+    "markdown-it": "^15.1.0",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-gapcursor": "^1.4.1",
     "prosemirror-model": "^1.25.13",
@@ -47,14 +47,14 @@
     "@lezer/highlight": "^1.2.5",
     "lodash.debounce": "^4.0.8",
     "prosemirror-history": "^1.5.3",
-    "prosemirror-view": "^1.44.2",
+    "prosemirror-view": "^1.44.4",
     "style-mod": "^4.1.5"
   },
   "devDependencies": {
     "@types/lodash.debounce": "^4.0.9",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-config-custom": "*",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "scripts": {
     "lint": "eslint src test",

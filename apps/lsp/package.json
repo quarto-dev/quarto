@@ -18,9 +18,9 @@
     "editor-server": "*",
     "editor-types": "*",
     "file-url": "^4.0.0",
-    "glob": "^15.0.3",
-    "js-yaml": "^5.5.1",
-    "node-html-parser": "^9.0.17",
+    "glob": "^15.0.5",
+    "js-yaml": "^5.6.0",
+    "node-html-parser": "^9.0.22",
     "picomatch": "^4.0.7",
     "quarto-core": "*",
     "quarto-utils": "*",
@@ -30,13 +30,13 @@
     "vscode-uri": "^3.2.0"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/picomatch": "^4.0.3",
     "build": "*",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-config-custom-server": "*",
     "tsconfig": "*",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   }
 }

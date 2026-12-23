@@ -8,7 +8,7 @@
   "dependencies": {
     "core": "*",
     "core-node": "*",
-    "markdown-it": "^15.0.3",
+    "markdown-it": "^15.1.0",
     "markdown-it-attrs": "^4.5.0",
     "semver": "^7.8.6",
     "tsconfig": "*",
@@ -17,9 +17,9 @@
   },
   "devDependencies": {
     "@types/semver": "^7.8.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-config-custom-server": "*",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "scripts": {
     "lint": "eslint src test",

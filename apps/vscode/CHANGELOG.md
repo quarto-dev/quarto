@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.142.0 (Unreleased)
+## 1.143.0 (Unreleased)
+
+- The visual editor now shows changes made to its file by other tools, such as a coding agent or `git checkout`, even while it has focus. If it has edits not yet written to the file, those still win (<https://github.com/quarto-dev/quarto/pull/1234>).
+
+## 1.142.0 (Release on 2026-12-22)
 
 - Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).
 - Fixed the extension staying in "Activating..." forever in workspaces on a slow file system. Activation no longer waits for the extension to set up Lua types, which starts with a search of the workspace for Lua files (<https://github.com/quarto-dev/quarto/pull/1274>).
@@ -8,7 +12,8 @@
 - In documents rendered with knitr, the outline now shows code cell labels set in the chunk header, such as `{r my-label}` (<https://github.com/quarto-dev/quarto/pull/1272>).
 - Fixed the equation preview showing extra dollar signs for single-line display math such as `$$x$$` (<https://github.com/quarto-dev/quarto/pull/1277>).
 - Links to headings with an explicit identifier, such as `[see](#sec-intro)` for `## Introduction {#sec-intro}`, now work with go to definition, find references and `#` completions (<https://github.com/quarto-dev/quarto/pull/1279>).
-- The visual editor now shows changes made to its file by other tools, such as a coding agent or `git checkout`, even while it has focus. If it has edits not yet written to the file, those still win (<https://github.com/quarto-dev/quarto/pull/1234>).
+- Fixed the cursor moving to the start of a code cell in the visual editor after switching to another application and back (<https://github.com/quarto-dev/quarto/pull/1153>).
+- Fixed the default values of the `quarto.visualEditor.lineNumbers` and `quarto.visualEditor.spelling` settings, which were the string `"true"` instead of the boolean `true`. Completing the default value in `settings.json` no longer causes an "Incorrect type" warning (<https://github.com/quarto-dev/quarto/pull/1273>).
 
 ## 1.141.0 (Release on 2026-12-10)
 

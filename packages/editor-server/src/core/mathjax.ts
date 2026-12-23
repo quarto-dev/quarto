@@ -106,6 +106,26 @@ type SvgOption = {
   scale?: number;
 };
 
+const kInlineCodePattern = /(?<!`)`(?:\{[\w-]+\}|r)\s+([^`]+)`(?!`)/g;
+
+const kTexEscapes: Record<string, string> = {
+  "\\": "{\\backslash}",
+  "^": "{\\wedge}",
+  "~": "{\\sim}",
+  "'": "\\text{'}",
+  " ": "\\ ",
+};
+
+function replaceInlineCode(tex: string) {
+  return tex.replace(kInlineCodePattern, (_match, code: string) => {
+    const escaped = code
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/[\\^~' _#$%&{}]/g, char => kTexEscapes[char] ?? `\\${char}`);
+    return `{\\mathtt{${escaped}}}`;
+  });
+}
+
 export function mathjaxTypeset(tex: string, options: MathjaxTypesetOptions, docText?: string): MathjaxTypesetResult {
   
   // if docText is specified then first define any commands found therin
@@ -118,6 +138,8 @@ export function mathjaxTypeset(tex: string, options: MathjaxTypesetOptions, docT
   
   // remove crossref if necessary
   tex = tex.replace(/\$\$\s+\{#eq[\w-]+\}\s*$/, "");
+
+  tex = replaceInlineCode(tex);
 
   const typesetOpts = {
     scale: options.scale,

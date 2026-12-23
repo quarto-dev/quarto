@@ -113,3 +113,29 @@ test('reports TeX errors', () => {
   assert.equal(result.math, undefined);
   assert.match(result.error ?? '', /Missing close brace/);
 });
+
+function assertSameTypeset(tex: string, expected: string, opts: Partial<MathjaxTypesetOptions> = {}) {
+  assert.equal(normalize(typeset(tex, opts)), normalize(typeset(expected, opts)));
+}
+
+test('typesets inline executable code as a placeholder', () => {
+  assertSameTypeset(
+    'P \\big( b_1 \\leq -`{r} obs_slope_x1`~or~ b_1 \\geq `{python} x` \\big) = `r p`',
+    String.raw`P \big( b_1 \leq -{\mathtt{obs\_slope\_x1}}~or~ b_1 \geq {\mathtt{x}} \big) = {\mathtt{p}}`
+  );
+  assertSameTypeset('x^`r n`', String.raw`x^{\mathtt{n}}`);
+});
+
+test('escapes TeX special characters in the inline code placeholder', () => {
+  const tex = '`r f(a_b, df$c, "%#&", {d}, e^2, ~g, \\h, \'i\')`';
+  const expected = String.raw`{\mathtt{f(a\_b,\ df\$c,\ "\%\#\&",\ \{d\},\ e{\wedge}2,\ {\sim}g,\ {\backslash}h,\ \text{'}i\text{'})}}`;
+  assertSameTypeset(tex, expected);
+  assertSameTypeset(tex, expected, { extensions: ['textmacros'] });
+  assertSvg(typeset(tex));
+});
+
+test('leaves other backticks in math unchanged', () => {
+  const svg = typeset('\\text{`quoted\'} + `x` + `{=latex} y` + ``r z``');
+  assert.doesNotMatch(svg, /mathtt/);
+  assert.match(typeset('`r x`'), /mathtt/);
+});

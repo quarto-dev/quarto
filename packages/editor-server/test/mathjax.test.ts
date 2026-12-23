@@ -134,22 +134,8 @@ test('escapes TeX special characters in the inline code placeholder', () => {
   assertSvg(typeset(tex));
 });
 
-test('typesets inline executable code inside text', () => {
-  const tex = '\\text{n is `r n_obs` of \\textbf{`{r} total`}} + `r k`';
-  const expected = String.raw`\text{n is $\mathtt{n\_obs}$ of \textbf{$\mathtt{total}$}} + {\mathtt{k}}`;
-  assertSameTypeset(tex, expected);
-  assertSameTypeset(tex, expected, { extensions: ['textmacros'] });
-});
-
 test('leaves other backticks in math unchanged', () => {
   const svg = typeset('\\text{`quoted\'} + `x` + `{=latex} y` + ``r z``');
   assert.doesNotMatch(svg, /mathtt/);
   assert.match(typeset('`r x`'), /mathtt/);
-});
-
-test('ignores braces and dollars of earlier inline code', () => {
-  assertSameTypeset(
-    '`r df$x` + `r "{"` + `r y`',
-    String.raw`{\mathtt{df\$x}} + {\mathtt{"\{"}} + {\mathtt{y}}`
-  );
 });

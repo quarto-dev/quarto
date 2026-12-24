@@ -20,7 +20,6 @@ export function middlewareCapabilities(): ServerCapabilities {
     },
     documentFormattingProvider: true,
     documentRangeFormattingProvider: true,
-    definitionProvider: true,
     semanticTokensProvider: {
       legend: QUARTO_SEMANTIC_TOKEN_LEGEND,
       full: true
@@ -40,10 +39,6 @@ export function middlewareRegister(connection: Connection) {
   });
 
   connection.onDocumentRangeFormatting(async () => {
-    return null;
-  });
-
-  connection.onDefinition(async () => {
     return null;
   });
 

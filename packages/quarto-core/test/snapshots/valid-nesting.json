@@ -48,7 +48,7 @@
     },
     {
       "type": "CodeBlock",
-      "range": "12:0-15:1",
+      "range": "12:0-14:5",
       "attr": [
         "",
         [],
@@ -58,7 +58,7 @@
     },
     {
       "type": "Math",
-      "range": "16:0-19:1",
+      "range": "16:0-18:4",
       "data": {
         "type": "DisplayMath",
         "text": "\n3 = 1 + 1 + 1 = 2 + 1 = 1 + 2\n"
@@ -66,19 +66,19 @@
     },
     {
       "type": "BlockQuote",
-      "range": "20:0-21:1"
+      "range": "20:0-20:30"
     },
     {
       "type": "Para",
-      "range": "20:0-21:1"
+      "range": "20:0-20:30"
     },
     {
       "type": "Para",
-      "range": "22:0-29:1"
+      "range": "22:0-28:17"
     },
     {
       "type": "Para",
-      "range": "30:0-31:1"
+      "range": "30:0-30:20"
     },
     {
       "type": "Div",
@@ -93,7 +93,7 @@
     },
     {
       "type": "Para",
-      "range": "33:0-34:5"
+      "range": "33:0-33:27"
     }
   ]
 }

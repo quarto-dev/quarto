@@ -29,6 +29,10 @@ export type TokenAttr = [string, Array<string>, Array<[string,string]>];
 
 export interface Token<T = unknown> {
   type: TokenType;
+  /**
+   * From the start of the block's first line to the end of its own last line
+   * (e.g. the closing fence), not the line after it.
+   */
   range: Range;
   attr?: TokenAttr; 
   data: T;

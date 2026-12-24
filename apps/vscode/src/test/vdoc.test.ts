@@ -40,6 +40,17 @@ suite("Virtual documents", function () {
     VirtualDocStyle.Language
   );
 
+  test("Closing fence directly followed by text isn't part of the virtual doc", async function () {
+    const doc = await vscode.workspace.openTextDocument({
+      language: "quarto",
+      content: "```{r}\n1 + 1\n```\ntext\n\n```{r}\n2 + 2\n```\n",
+    });
+
+    const vdoc = await virtualDoc(doc, new vscode.Position(1, 0), engine, VirtualDocStyle.Language);
+    const code = vdoc?.content.split("\n").filter(line => line && !line.startsWith("#"));
+    assert.deepStrictEqual(code, ["1 + 1", "2 + 2"]);
+  });
+
   test("OOB position returns `undefined` virtual doc", async function () {
     const { doc } = await openAndShowExamplesTextDocument("vdoc/oob.qmd");
 

@@ -9,7 +9,7 @@ import { CancellationToken } from 'vscode-languageserver';
 import * as lsp from 'vscode-languageserver-types';
 import { Position, Range } from 'vscode-languageserver-types';
 import { coalesce } from 'core';
-import { translatePosition, areRangesEqual, makeRange, modifyRange, rangeContains, Token, isList } from 'quarto-core';
+import { translatePosition, areRangesEqual, makeRange, modifyRange, rangeContains, Token } from 'quarto-core';
 import { ILogger } from '../logging';
 import { MdTableOfContentsProvider, TocEntry, isTocHeaderEntry } from '../toc';
 import { getLine, Document, Parser } from 'quarto-core';
@@ -123,7 +123,7 @@ function createHeaderRange(header: TocEntry, isClosestHeaderToPosition: boolean,
 
 function getBlockTokensForPosition(tokens: readonly Token[], position: Position, parent: lsp.SelectionRange | undefined): Token[] {
 
-  const enclosingTokens = tokens.filter(token => token.range.start.line <= position.line && token.range.end.line > position.line && (!parent || (token.range.start.line >= parent.range.start.line && token.range.end.line <= parent.range.end.line + 1)) && token.range.start.line !== token.range.end.line);
+  const enclosingTokens = tokens.filter(token => token.range.start.line <= position.line && token.range.end.line >= position.line && (!parent || (token.range.start.line >= parent.range.start.line && token.range.end.line <= parent.range.end.line)) && token.range.start.line !== token.range.end.line);
   if (enclosingTokens.length === 0) {
     return [];
   }
@@ -137,11 +137,9 @@ function createBlockRange(block: Token, document: Document, cursorLine: number, 
   }
 
   let startLine = isEmptyOrWhitespace(getLine(document, block.range.start.line)) ? block.range.start.line + 1 : block.range.start.line;
-  let endLine = startLine === block.range.end.line ? block.range.end.line : block.range.end.line - 1;
+  let endLine = block.range.end.line;
   if (block.type === 'Para' && block.range.end.line - block.range.end.line === 2) {
     startLine = endLine = cursorLine;
-  } else if (isList(block) && isEmptyOrWhitespace(getLine(document, endLine))) {
-    endLine = endLine - 1;
   }
   const range = makeRange(startLine, 0, endLine, getLine(document, endLine).length);
   if (parent && rangeContains(parent.range, range) && !areRangesEqual(parent.range, range)) {
@@ -172,9 +170,13 @@ function createInlineRange(document: Document, cursorPosition: Position, parent?
 
 function createFencedRange(token: Token, cursorLine: number, document: Document, parent?: lsp.SelectionRange): lsp.SelectionRange {
   const startLine = token.range.start.line;
-  const endLine = token.range.end.line - 1;
+  const endLine = token.range.end.line;
   const onFenceLine = cursorLine === startLine || cursorLine === endLine;
   const fenceRange = makeRange(startLine, 0, endLine, getLine(document, endLine).length);
+  // a list doesn't contain the blank lines at the end of an unclosed block in it
+  while (parent && !rangeContains(parent.range, fenceRange)) {
+    parent = parent.parent;
+  }
   const contentRange = endLine - startLine > 2 && !onFenceLine ? makeRange(startLine + 1, 0, endLine - 1, getLine(document, endLine - 1).length) : undefined;
   if (contentRange) {
     return makeSelectionRange(contentRange, makeSelectionRange(fenceRange, parent));
@@ -257,7 +259,7 @@ function createLinkRange(lineText: string, cursorChar: number, cursorLine: numbe
 function getFirstChildHeader(document: Document, header?: TocEntry, toc?: readonly TocEntry[]): Position | undefined {
   let childRange: Position | undefined;
   if (header && toc) {
-    const children = toc.filter(t => rangeContains(header.sectionLocation.range, t.sectionLocation.range) && t.sectionLocation.range.start.line > header.sectionLocation.range.start.line).sort((t1, t2) => t1.line - t2.line);
+    const children = toc.filter(t => isTocHeaderEntry(t) && rangeContains(header.sectionLocation.range, t.sectionLocation.range) && t.sectionLocation.range.start.line > header.sectionLocation.range.start.line).sort((t1, t2) => t1.line - t2.line);
     if (children.length > 0) {
       childRange = children[0].sectionLocation.range.start;
       const lineText = getLine(document, childRange.line - 1);

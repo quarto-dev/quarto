@@ -259,7 +259,7 @@ export class TableOfContents {
         // sectionLocation
         const sectionStart = token.range.start;
         const containingDivElement = tokens.slice(0, i).reverse().find(el => el.type === "Div" && el.range.end.line > sectionStart.line);
-        const nextPeerElement = tokens.slice(i + 1).find(el => !isWithinTabset(el) && isHeader(el) && (el.data.level <= level));
+        const nextPeerElement = tokens.slice(i + 1).find(el => !isWithinTabset(el) && isHeader(el) && (el.data.level <= level) && !isWithinIgnoredRange(el));
         const sectionEndLine = (nextPeerElement && containingDivElement)
           ? Math.min(nextPeerElement.range.start.line - 1, containingDivElement.range.end.line - 2)
           : nextPeerElement

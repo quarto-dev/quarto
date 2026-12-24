@@ -2,6 +2,8 @@
 
 ## 1.143.0 (Unreleased)
 
+- Fixed folding of sections that contain a callout, theorem or proof with a heading. The heading of such a block no longer ends the section around it (<https://github.com/quarto-dev/quarto/issues/915>).
+
 ## 1.142.0 (Release on 2026-12-22)
 
 - Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).

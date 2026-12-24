@@ -257,7 +257,7 @@ function createLinkRange(lineText: string, cursorChar: number, cursorLine: numbe
 function getFirstChildHeader(document: Document, header?: TocEntry, toc?: readonly TocEntry[]): Position | undefined {
   let childRange: Position | undefined;
   if (header && toc) {
-    const children = toc.filter(t => rangeContains(header.sectionLocation.range, t.sectionLocation.range) && t.sectionLocation.range.start.line > header.sectionLocation.range.start.line).sort((t1, t2) => t1.line - t2.line);
+    const children = toc.filter(t => isTocHeaderEntry(t) && rangeContains(header.sectionLocation.range, t.sectionLocation.range) && t.sectionLocation.range.start.line > header.sectionLocation.range.start.line).sort((t1, t2) => t1.line - t2.line);
     if (children.length > 0) {
       childRange = children[0].sectionLocation.range.start;
       const lineText = getLine(document, childRange.line - 1);

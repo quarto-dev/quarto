@@ -5,8 +5,6 @@ import { examplesUri, waitForCondition } from "./test-utils";
 // Smoke tests for the features the Quarto language server provides itself
 // (as opposed to the embedded-language middleware in the extension client),
 // so that upgrades of vscode-languageclient/-server have end-to-end coverage.
-// Definitions aren't covered: the server's definition handler is replaced by
-// a stub that returns null (#1139).
 
 const uri = examplesUri("lsp-features.qmd");
 
@@ -156,6 +154,21 @@ suite("Quarto LSP features", function () {
       (ranges) => ranges.length > 0 && !!ranges[0].parent
     );
     assert.strictEqual(ranges.length, 1);
+  });
+
+  test("definition of a link to a header", async function () {
+    this.timeout(30000);
+    const locations = await poll(
+      "definition",
+      () => vscode.commands.executeCommand<vscode.Location[]>(
+        "vscode.executeDefinitionProvider", uri, positionOf(doc, "(#sec-first)", 3)
+      ),
+      (locations) => locations.length > 0
+    );
+    assert.deepStrictEqual(
+      locations.map((l) => [l.uri.toString(), l.range.start.line]),
+      [[uri.toString(), positionOf(doc, "## First Section").line]]
+    );
   });
 
   test("references to a header", async function () {

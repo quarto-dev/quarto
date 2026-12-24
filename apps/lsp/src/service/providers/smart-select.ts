@@ -9,7 +9,7 @@ import { CancellationToken } from 'vscode-languageserver';
 import * as lsp from 'vscode-languageserver-types';
 import { Position, Range } from 'vscode-languageserver-types';
 import { coalesce } from 'core';
-import { translatePosition, areRangesEqual, makeRange, modifyRange, rangeContains, Token, isList } from 'quarto-core';
+import { translatePosition, areRangesEqual, makeRange, modifyRange, rangeContains, Token } from 'quarto-core';
 import { ILogger } from '../logging';
 import { MdTableOfContentsProvider, TocEntry, isTocHeaderEntry } from '../toc';
 import { getLine, Document, Parser } from 'quarto-core';
@@ -140,8 +140,6 @@ function createBlockRange(block: Token, document: Document, cursorLine: number, 
   let endLine = block.range.end.line;
   if (block.type === 'Para' && block.range.end.line - block.range.end.line === 2) {
     startLine = endLine = cursorLine;
-  } else if (isList(block) && isEmptyOrWhitespace(getLine(document, endLine))) {
-    endLine = endLine - 1;
   }
   const range = makeRange(startLine, 0, endLine, getLine(document, endLine).length);
   if (parent && rangeContains(parent.range, range) && !areRangesEqual(parent.range, range)) {

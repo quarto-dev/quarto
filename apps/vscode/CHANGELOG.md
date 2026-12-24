@@ -2,7 +2,7 @@
 
 ## 1.143.0 (Unreleased)
 
-- Fixed go to definition for links and headings in Quarto documents, which never returned a result (<https://github.com/quarto-dev/quarto/issues/1139>).
+- Fixed go to definition for links and headings in Quarto documents, which never returned a result (<https://github.com/quarto-dev/quarto/pull/1288>).
 
 ## 1.142.0 (Release on 2026-12-22)
 

@@ -34,6 +34,6 @@
     "tsconfig": "*"
   },
   "scripts": {
-    "lint": "eslint src"
+    "lint": "eslint src test"
   }
 }

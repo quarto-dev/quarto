@@ -423,8 +423,10 @@ export const Editor : React.FC<EditorProps> = (props) => {
     editor.onPrefsChanged();
   }, [prefs]);
 
-  // classes
-  const classes = [props.className];
+  // classes that change go on a wrapper around #editor. PMEditor adds its own classes
+  // to #editor (e.g. pm-proportional-font), and React would drop them if it updated
+  // className there.
+  const classes: string[] = [];
   if (prefs.showOutline) {
     classes.push(styles.outlineVisible);
   }
@@ -436,9 +438,11 @@ export const Editor : React.FC<EditorProps> = (props) => {
   return (
     <EditorOperationsContext.Provider value={editor}> 
       {editorLoadingUI(props.uiContext, loading, loadError)}
-      <div id="editor" className={classes.join(' ')} ref={parentRef}>
-        <EditorFind />
-        <EditorOutlineSidebar editorId={props.id}/> 
+      <div className={classes.join(' ')}>
+        <div id="editor" className={props.className} ref={parentRef}>
+          <EditorFind />
+          <EditorOutlineSidebar editorId={props.id}/>
+        </div>
       </div>
     </EditorOperationsContext.Provider>
   );

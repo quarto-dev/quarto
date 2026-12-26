@@ -199,16 +199,12 @@ export async function quartoProjectConfig(
     return undefined;
   }
   // lookup in cache
-  if (configCache.has(file)) {
-    // get the value
-    const cache = configCache.get(file);
-
-    // if its undefined that means there is no project config
-    if (cache === undefined) {
-      return undefined;
-      // otherwise check the hash (i.e. has the project file or the config
-      // files it includes changed)
-    } else if (cache.hash === configHash(cache.config)) {
+  const cache = configCache.get(file);
+  if (cache) {
+    // check the hash (i.e. has the project file or the config files it
+    // includes changed, or for no project, has a project file appeared)
+    const hash = cache.config ? configHash(cache.config) : noProjectHash(file);
+    if (cache.hash === hash) {
       return cache.config;
     }
   }
@@ -247,23 +243,41 @@ export async function quartoProjectConfig(
   // now store the config in the cache
   configCache.set(
     file,
-    config ? { hash: configHash(config), config } : undefined
+    config ? { hash: configHash(config), config } : { hash: noProjectHash(file) }
   );
 
   // return it
   return config;
 }
 
-// cache previously read configs (undefined means no project)
+// cache previously read configs (no config means no project)
 const configCache = new Map<
   string,
-  { hash: string; config: QuartoProjectConfig; } | undefined
+  { hash: string; config?: QuartoProjectConfig; }
 >();
 
 // include modification times of referenced config files in cache key
 function configHash(config: QuartoProjectConfig) {
-  return (config.files.config ?? []).reduce((hash, file) => {
-    return hash + fs.statSync(file).mtimeMs.toLocaleString();
+  return mtimesHash(config.files.config ?? []);
+}
+
+// for no project, include the project file that would be found for the file,
+// so that a project file that is added, fixed or put back is noticed
+function noProjectHash(file: string) {
+  const dir = hasQuartoProject(file) ? file : projectDirForDocument(file);
+  return dir
+    ? dir + mtimesHash(["_quarto.yml", "_quarto.yaml"].map(f => path.join(dir, f)))
+    : "";
+}
+
+// modification times of files (a file that doesn't exist hashes as "-")
+function mtimesHash(files: string[]) {
+  return files.reduce((hash, file) => {
+    try {
+      return hash + fs.statSync(file).mtimeMs.toLocaleString();
+    } catch {
+      return hash + "-";
+    }
   }, "");
 }
 

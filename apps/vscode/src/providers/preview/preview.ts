@@ -68,7 +68,8 @@ import {
   renderOnSave,
 } from "./preview-util";
 
-import { vsCodeWebUrl } from "../../core/platform";
+import { vsCodeServerProxyUri, vsCodeWebUrl } from "../../core/platform";
+import { kLocalPreviewRegex, previewUrls } from "./preview-url";
 import { killTerminal, sendTerminalCommand, terminalCommand, terminalOptions } from "../../core/terminal";
 
 import {
@@ -83,9 +84,6 @@ import { isRPackage } from "../../r-utils";
 tmp.setGracefulCleanup();
 
 const kPreviewWindowTitle = "Quarto Preview";
-
-const kLocalPreviewRegex =
-  /(http:\/\/(?:localhost|127\.0\.0\.1):\d+\/?[^\s]*)/;
 
 let previewManager: PreviewManager;
 
@@ -555,8 +553,8 @@ class PreviewManager {
     this.previewOutput_ += output;
     if (!this.previewUrl_) {
       // detect new preview and show in browser
-      const match = this.previewOutput_.match(kLocalPreviewRegex);
-      if (match) {
+      const urls = previewUrls(this.previewOutput_, vsCodeServerProxyUri());
+      if (urls) {
         // dismiss progress
         this.progressDismiss();
 
@@ -567,30 +565,11 @@ class PreviewManager {
         }
 
         // capture preview command url and preview url
-        this.previewCommandUrl_ = match[1];
-        const browseMatch = this.previewOutput_.match(
-          /(Browse at|Listening on)\s+(https?:\/\/[^\n]*)/
-        );
-        if (browseMatch) {
-          // earlier versions of quarto serve didn't print out vscode urls
-          // correctly so we compenstate for that here
-          if (isQuartoShinyDoc(this.engine_, this.previewDoc_)) {
-            this.previewUrl_ = vsCodeWebUrl(browseMatch[2]);
-          } else {
-            this.previewUrl_ = browseMatch[2];
-          }
-        } else {
-          this.previewUrl_ = this.previewCommandUrl_;
-        }
-
-        // if there was a 'preview service running' message then that
-        // also establishes an alternate control channel
-        const previewServiceMatch = this.previewOutput_.match(
-          /Preview service running \((\d+)\)/
-        );
-        if (previewServiceMatch) {
-          this.previewCommandUrl_ = `http://127.0.0.1:${previewServiceMatch[1]}`;
-        }
+        this.previewCommandUrl_ = urls.previewCommandUrl;
+        // Earlier versions of quarto serve didn't print vscode URLs correctly.
+        this.previewUrl_ = isQuartoShinyDoc(this.engine_, this.previewDoc_)
+          ? vsCodeWebUrl(urls.previewUrl)
+          : urls.previewUrl;
 
         if (this.previewType_ === "internal") {
           await this.showPreview();

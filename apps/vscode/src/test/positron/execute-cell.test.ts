@@ -51,12 +51,13 @@ suite("Positron: cell execution", function () {
 
   /**
    * Activate Quarto, install a spy over the Positron runtime, open `qmd` as a
-   * Quarto document, put the cursor on `codeLine`, run the current cell, and
+   * Quarto document, put the cursor on `codeLine`, run the command, and
    * return the runtime calls the extension made.
    */
   async function runCellAndCaptureCalls(
     qmd: string,
-    codeLine: number
+    codeLine: number,
+    command = "quarto.runCurrentCell"
   ): Promise<RuntimeCall[]> {
     const positron = tryAcquirePositronApi();
     assert.ok(
@@ -73,7 +74,7 @@ suite("Positron: cell execution", function () {
     // Spy over the runtime: forward everything except the execution methods,
     // which we record instead of dispatching to a kernel.
     const calls: RuntimeCall[] = [];
-    originalAcquire = globalWithApi.acquirePositronApi;
+    originalAcquire ??= globalWithApi.acquirePositronApi;
     const realApi = originalAcquire!() as { runtime: Record<string, unknown>; };
     const fakeRuntime = new Proxy(realApi.runtime, {
       get(target, prop, receiver) {
@@ -109,7 +110,7 @@ suite("Positron: cell execution", function () {
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = new vscode.Selection(codeLine, 0, codeLine, 0);
 
-    await vscode.commands.executeCommand("quarto.runCurrentCell");
+    await vscode.commands.executeCommand(command);
     return calls;
   }
 
@@ -186,6 +187,49 @@ suite("Positron: cell execution", function () {
     );
   });
 
+  const mixedKnitr = [
+    "---",
+    "engine: knitr",
+    "---",
+    "",
+    "```{python}",
+    "x = 1",
+    "```",
+    "",
+    "```{r}",
+    "y <- 2",
+    "```",
+    "",
+    "```{python}",
+    "z = 3",
+    "```",
+    "",
+  ].join("\n");
+
+  for (const [command, line, expected] of [
+    ["quarto.runAllCells", 0, ["x = 1", "y <- 2", "z = 3"]],
+    ["quarto.runCellsAbove", 9, ["x = 1"]],
+    ["quarto.runCellsAbove", 13, ["x = 1", "y <- 2"]],
+    ["quarto.runCellsBelow", 5, ["y <- 2", "z = 3"]],
+  ] as const) {
+    test(`${command} from line ${line + 1} runs mixed knitr cells in order through R`, async function () {
+      const calls = await runCellAndCaptureCalls(mixedKnitr, line, command);
+      const runs = calls.filter((call) => call.method === "executeCode");
+      assert.strictEqual(runs.length, expected.length, describe(calls));
+      expected.forEach((code, i) => {
+        assert.strictEqual(runs[i].args[0], "r");
+        const submitted = String(runs[i].args[1]).trim();
+        if (code === "y <- 2") {
+          assert.strictEqual(submitted, code);
+        } else {
+          assert.ok(submitted.startsWith("reticulate::repl_python("));
+          assert.ok(submitted.includes(code));
+          assert.strictEqual(submitted.match(/reticulate::repl_python/g)?.length, 1);
+        }
+      });
+    });
+  }
+
   test("submits a knitr Python cell as python when cells.useReticulate is false", async function () {
     const config = vscode.workspace.getConfiguration("quarto");
     const previous = config.get<boolean>("cells.useReticulate");
@@ -229,6 +273,13 @@ suite("Positron: cell execution", function () {
       assert.ok(
         !String(pyCall!.args[1]).includes("reticulate::repl_python"),
         "the code should not be wrapped in reticulate::repl_python(...)"
+      );
+
+      const bulk = await runCellAndCaptureCalls(mixedKnitr, 0, "quarto.runAllCells");
+      assert.deepStrictEqual(
+        bulk.filter((call) => call.method === "executeCode")
+          .map((call) => [call.args[0], String(call.args[1]).trim()]),
+        [["python", "x = 1"], ["python", "z = 3"]]
       );
     } finally {
       await config.update(

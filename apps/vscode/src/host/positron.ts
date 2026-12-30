@@ -444,6 +444,14 @@ export async function hostRunsHostedCellsInline(
   return hostedCellLanguages.includes(language.toLowerCase());
 }
 
+// Grouping cells for a bulk run and submitting them to the console must
+// agree on when Python runs in R.
+function usesReticulate(language: string, document: vscode.TextDocument, engine: MarkdownEngine): boolean {
+  return language === "python" &&
+    isKnitrDocument(document, engine) &&
+    vscode.workspace.getConfiguration("quarto").get("cells.useReticulate", true);
+}
+
 /**
  * Cell executor that runs `language` cells in the Positron console of
  * `runtimeLanguage`. The two differ for e.g. a `{sql}` cell run in ggsql;
@@ -466,11 +474,7 @@ function positronRuntimeExecutor(
       }
 
       let executionLanguage = runtimeLanguage;
-      if (
-        language === "python" &&
-        isKnitrDocument(document, engine) &&
-        vscode.workspace.getConfiguration("quarto").get("cells.useReticulate", true)
-      ) {
+      if (usesReticulate(language, document, engine)) {
         executionLanguage = "r";
         blocks = blocks.map(pythonWithReticulate);
       } else {
@@ -623,14 +627,18 @@ export function positronExtensionHost(outputChannel?: vscode.LogOutputChannel): 
     // the runtime that runs a cell language, so that e.g. {sql} and {ggsql}
     // cells run together
     cellRuntimeLanguage: (language: string, document: vscode.TextDocument, engine: MarkdownEngine) =>
-      positronRuntimeLanguage(language, isKnitrDocument(document, engine)),
+      usesReticulate(language, document, engine)
+        ? "r"
+        : positronRuntimeLanguage(language, isKnitrDocument(document, engine)),
 
     cellSessionKey: (runtimeLanguage: string, document: vscode.TextDocument, inline: boolean) =>
       inline ? inlineSessionKey(document) : consoleSessionKey(runtimeLanguage),
 
     // e.g. an {Rcpp} cell run together with {r} cells is compiled in R
-    cellCodeForRuntime: (language: string, code: string) =>
-      positronCellCodeForRuntime(language, code),
+    cellCodeForRuntime: (language: string, code: string, document: vscode.TextDocument, engine: MarkdownEngine) =>
+      usesReticulate(language, document, engine)
+        ? pythonWithReticulate(code)
+        : positronCellCodeForRuntime(language, code),
 
     // let Positron say why a cell cannot be run (e.g. that it runs at render)
     explainNoExecutor: (language: string, document: vscode.TextDocument): Promise<boolean> =>

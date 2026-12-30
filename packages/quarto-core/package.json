@@ -8,7 +8,7 @@
   "dependencies": {
     "core": "*",
     "core-node": "*",
-    "markdown-it": "^15.1.0",
+    "markdown-it": "^15.2.1",
     "markdown-it-attrs": "^4.5.0",
     "semver": "^7.8.6",
     "tsconfig": "*",

@@ -8,21 +8,21 @@
   "dependencies": {
     "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.348",
-    "@reduxjs/toolkit": "^2.16.0",
+    "@reduxjs/toolkit": "^2.17.0",
     "core": "*",
     "core-browser": "*",
     "editor": "*",
     "editor-codemirror": "*",
     "editor-core": "*",
     "editor-types": "*",
-    "i18next": "^27.2.13",
+    "i18next": "^27.2.16",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-redux": "^9.3.1",
+    "react-redux": "^9.3.2",
     "react-transition-group": "^4.4.5",
     "typo-js": "^2.0.0",
     "ui-widgets": "*",
-    "use-debounce": "^10.1.1"
+    "use-debounce": "^10.1.2"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

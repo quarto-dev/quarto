@@ -31,7 +31,7 @@
     "lodash.throttle": "^4.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-redux": "^9.3.1",
+    "react-redux": "^9.3.2",
     "ui-widgets": "*"
   },
   "devDependencies": {
@@ -45,7 +45,7 @@
     "sass": "^1.109.0",
     "tsconfig": "*",
     "typescript": "~6.0.3",
-    "vite": "^8.4.4",
+    "vite": "^8.4.5",
     "vite-plugin-static-copy": "^4.1.1"
   }
 }

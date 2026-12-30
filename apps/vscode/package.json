@@ -1596,7 +1596,7 @@
     "@posit-dev/positron-test-electron": "^0.0.3",
     "@stylistic/eslint-plugin": "^6.1.0",
     "@vscode/test-cli": "^0.0.16",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "build": "*",
     "eslint": "^10.17.0",

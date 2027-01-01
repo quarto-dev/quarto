@@ -97,9 +97,8 @@ export function generateCSLBibliography(
 const kNociteAllDoc = `---\nnocite: "@*"\n---\n`;
 
 // Pass the paths as arguments, not in the document's metadata: Pandoc reads
-// metadata strings as markdown, which changes paths with characters such as ~ or '.
-// Use --option=value so paths starting with '-' aren't parsed as flags, and keep
-// paths unmodified so literal backslashes on POSIX aren't rewritten.
+// metadata strings as Markdown, which changes paths with characters such as ~ or '.
+// As --option=value, a path needs no escaping and can't be mistaken for flags.
 function citeprocArgs(bibliography: string, csl?: string) {
   const args = ["--citeproc", `--bibliography=${bibliography}`];
   if (csl) {

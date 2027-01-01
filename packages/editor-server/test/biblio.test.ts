@@ -63,23 +63,27 @@ test('reads citations from a path with markdown characters', () => {
   assert.ok(citeproc);
   assert.equal(optionValue(citeproc.args, '--bibliography'), path.join(dir, 'refs.bib'));
   assert.equal(optionValue(citeproc.args, '--csl'), path.join(dir, 'style.csl'));
+  assert.match(citeproc.input, /nocite: "@\*"/);
   assert.ok(!citeproc.input.includes(kDirName));
 });
 
 test('renders a bibliography with a CSL path with markdown characters', () => {
-  const { context, calls } = recordingContext(() => '<div></div>');
+  // return the contents of the temporary bibliography
+  const { context, calls } = recordingContext(args =>
+    fs.readFileSync(optionValue(args, '--bibliography') ?? '', 'utf-8')
+  );
   const csl = path.join(dir, 'style.csl');
 
-  generateHTMLBibliography(context, '[]', csl);
-  generateHTMLBibliography(context, '[]');
+  assert.equal(generateHTMLBibliography(context, '[{"id":"a"}]', csl), '[{"id":"a"}]');
+  assert.equal(generateHTMLBibliography(context, '[]'), '[]');
 
-  assert.ok(optionValue(calls[0].args, '--bibliography')?.endsWith('.json'));
+  assert.match(calls[0].input, /nocite: "@\*"/);
   assert.equal(optionValue(calls[0].args, '--csl'), csl);
   assert.ok(!calls[0].input.includes(kDirName));
   assert.equal(optionValue(calls[1].args, '--csl'), undefined);
 });
 
-test('preserves backslashes and leading dashes in citeproc arguments', () => {
+test('passes paths with backslashes or a leading dash unchanged', () => {
   const { context, calls } = recordingContext(() => '<div></div>');
 
   generateHTMLBibliography(context, '[]', 'has\\backslash\\style.csl');

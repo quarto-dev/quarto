@@ -64,8 +64,8 @@ export function editorSourceJsonRpcServer(request: JsonRpcRequestTransport): Sou
 
 export function editorMathJsonRpcServer(request: JsonRpcRequestTransport): MathServer {
   return {
-    mathjaxTypeset(math: string, options: MathjaxTypesetOptions) {
-      return request(kMathMathjaxTypesetSvg, [math, options]);
+    mathjaxTypeset(math: string, options: MathjaxTypesetOptions, docPath: string | null) {
+      return request(kMathMathjaxTypesetSvg, [math, options, docPath]);
     }
   };
 }

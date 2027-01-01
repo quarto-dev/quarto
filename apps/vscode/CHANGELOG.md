@@ -2,6 +2,8 @@
 
 ## 1.143.0 (Unreleased)
 
+- Fixed equations in the visual editor not rendering when they use macros defined in the document, such as with `\newcommand` (<https://github.com/quarto-dev/quarto/issues/1300>).
+
 ## 1.142.0 (Release on 2026-12-22)
 
 - Improved math highlighting to follow Pandoc's rules for `$` and `$$`. For example, `H$\rho$` and single-line display math such as `$$x$$` are now highlighted correctly (<https://github.com/quarto-dev/quarto/pull/1271>).

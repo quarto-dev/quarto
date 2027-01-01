@@ -10,7 +10,7 @@ import * as tmp from "tmp";
 tmp.setGracefulCleanup();
 
 
-import { lines, loadYaml, pathWithForwardSlashes, removeYamlDelimiters } from "core";
+import { lines, loadYaml, removeYamlDelimiters } from "core";
 import { hasExtension } from "core-node";
 
 import {
@@ -93,24 +93,34 @@ export function generateCSLBibliography(
 }
 
 
+// document that cites every entry of its bibliography
+const kNociteAllDoc = `---\nnocite: "@*"\n---\n`;
+
+// Pass the paths as arguments, not in the document's metadata: Pandoc reads
+// metadata strings as markdown, which changes paths with characters such as ~ or '.
+// Use --option=value so paths starting with '-' aren't parsed as flags, and keep
+// paths unmodified so literal backslashes on POSIX aren't rewritten.
+function citeprocArgs(bibliography: string, csl?: string) {
+  const args = ["--citeproc", `--bibliography=${bibliography}`];
+  if (csl) {
+    args.push(`--csl=${csl}`);
+  }
+  return args;
+}
+
 export function generateHTMLBibliography(
   quartoContext: QuartoContext,
   biblioJson: string, 
   cslPath?: string) {
 
-  // prepare document for rendering
   const biblioJsonPath = tmp.tmpNameSync({ postfix: ".json" });
   try {
-    // generate the doc
-    const csl = cslPath ? `\ncsl: "${cslPath}"` : "";
-    const doc = `---\nbibliography: "${biblioJsonPath}"${csl}\nnocite: |\n  @*\n---\n`;
-
     // write the biblio 
     fs.writeFileSync(biblioJsonPath, biblioJson, { encoding: "utf-8" });
 
     // call pandoc
-    const args = ["--from", "markdown", "--citeproc", "--to", "html"];
-    return quartoContext.runPandoc({ input: doc }, ...args);
+    const args = ["--from", "markdown", "--to", "html", ...citeprocArgs(biblioJsonPath, cslPath)];
+    return quartoContext.runPandoc({ input: kNociteAllDoc }, ...args);
     
   } finally {
     if (fs.existsSync(biblioJsonPath)) {
@@ -295,25 +305,14 @@ function renderCslRefs(
   file: string,
   csl?: string
 ): CslRef[] | undefined {
-  // create a temp file used as a target document for rendering citations
-  const tempDoc = [
-    "---",
-    `bibliography: "${pathWithForwardSlashes(file)}"`,
-    `nocite: "@*"`,
-  ];
-  if (csl) {
-    tempDoc.push(`csl: "${pathWithForwardSlashes(csl)}"`);
-  }
-  tempDoc.push("---\n");
- 
   try {
     const output = quarto.runPandoc(
-      { input: tempDoc.join("\n") },
+      { input: kNociteAllDoc },
       "--from",
       "markdown",
       "--to",
       "gfm",
-      "--citeproc"
+      ...citeprocArgs(file, csl)
     );
     return parseCslRefs(output);
   } catch (err) {

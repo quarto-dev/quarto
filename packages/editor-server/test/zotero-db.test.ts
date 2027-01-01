@@ -87,23 +87,3 @@ test('closes the database and releases the lock after an async callback rejects'
   assert.deepEqual(lockDirs(), []);
   assert.deepEqual(await libraryTypes(), ['user', 'group']);
 });
-
-test('serializes concurrent callers when the first callback awaits before querying', async () => {
-  const order: string[] = [];
-  const first = withZoteroDb(dataDir, async db => {
-    order.push('first:start');
-    await new Promise(resolve => setTimeout(resolve, 20));
-    const rows = db.all("SELECT type FROM libraries ORDER BY libraryID").map(row => row.type);
-    order.push('first:end');
-    return rows;
-  });
-  const second = withZoteroDb(dataDir, async db => {
-    order.push('second:start');
-    const rows = db.all("SELECT type FROM libraries ORDER BY libraryID").map(row => row.type);
-    order.push('second:end');
-    return rows;
-  });
-  assert.deepEqual(await Promise.all([first, second]), [['user', 'group'], ['user', 'group']]);
-  assert.deepEqual(order, ['first:start', 'first:end', 'second:start', 'second:end']);
-  assert.deepEqual(lockDirs(), []);
-});

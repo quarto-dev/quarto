@@ -580,27 +580,18 @@ function creatorsSQL(spec: ZoteroCollectionSpec): [string, Record<string, string
   return [sql, { ":k": spec.key }];
 }
 
-export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<string, string>] {
+function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<string, string>] {
 
-  const from = spec.parentKey.length > 0 
-    ? `join collectionItems on items.itemID = collectionItems.itemID
-       join collections on collectionItems.collectionID = collections.collectionID`
-    : "";
-
+  // find a collection's items with a subquery, as joining and filtering collections
+  // here would leave an item's other collections out of collectionKeys
   const where = spec.parentKey.length > 0
-    ? `AND collections.key = :k`
-    : `AND libraries.libraryID = :k`;
-
-  // collectionKeys lists every collection an item is in, so select the items
-  // without also filtering the collections that are aggregated
-  const collectionKeysWhere = spec.parentKey.length > 0
     ? `AND items.itemID IN (
           SELECT collectionItems.itemID
           FROM collectionItems
           join collections on collectionItems.collectionID = collections.collectionID
           WHERE collections.key = :k
         )`
-    : where;
+    : `AND libraries.libraryID = :k`;
 
   const sql = `
     SELECT
@@ -611,7 +602,6 @@ export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<strin
     FROM
         items
         join libraries on items.libraryID = libraries.libraryID
-        ${from}
         join itemTypes on items.itemTypeID = itemTypes.itemTypeID
         join itemData on items.itemID = itemData.itemID
         join itemDataValues on itemData.valueID = itemDataValues.valueID
@@ -635,7 +625,6 @@ export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<strin
         join itemTypes on items.itemTypeID = itemTypes.itemTypeID
         join libraries on items.libraryID = libraries.libraryID
         left join deletedItems on items.itemId = deletedItems.itemID
-        ${from}
     WHERE
         itemTypes.typeName <> 'attachment'
         AND itemTypes.typeName <> 'note'
@@ -652,7 +641,6 @@ export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<strin
         join itemTypes on items.itemTypeID = itemTypes.itemTypeID
         join libraries on items.libraryID = libraries.libraryID
         left join deletedItems on items.itemId = deletedItems.itemID
-        ${from}
     WHERE
         itemTypes.typeName <> 'attachment'
         AND itemTypes.typeName <> 'note'
@@ -675,7 +663,7 @@ export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<strin
         itemTypes.typeName <> 'attachment'
         AND itemTypes.typeName <> 'note'
         AND deletedItems.dateDeleted IS NULL
-        ${collectionKeysWhere}
+        ${where}
     GROUP BY items.key
   ORDER BY
     key ASC,

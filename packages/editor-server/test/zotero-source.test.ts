@@ -12,151 +12,69 @@ import * as path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { withZoteroDb } from '../src/core/zotero/local/db';
-import { collectionSQL, getCollection } from '../src/core/zotero/local/source';
+import { getCollection } from '../src/core/zotero/local/source';
 
 let tmp: string;
 let dataDir: string;
 
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zotero-source-test-'));
+  // quartoCacheDir() is derived from these, so the copy lands under tmp
   process.env.HOME = tmp;
   process.env.XDG_CACHE_HOME = path.join(tmp, 'cache');
   process.env.LOCALAPPDATA = path.join(tmp, 'cache');
 
+  // the parts of Zotero's schema that getCollection() reads
   dataDir = path.join(tmp, 'Zotero');
   fs.mkdirSync(dataDir);
   const db = new DatabaseSync(path.join(dataDir, 'zotero.sqlite'));
   db.exec(`
     PRAGMA journal_mode=WAL;
 
-    CREATE TABLE libraries (
-      libraryID INTEGER PRIMARY KEY,
-      type TEXT NOT NULL,
-      version INT NOT NULL DEFAULT 0
-    );
+    CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT);
+    INSERT INTO libraries VALUES (1, 'user'), (2, 'group');
+
     CREATE TABLE collections (
-      collectionID INTEGER PRIMARY KEY,
-      collectionName TEXT NOT NULL,
-      parentCollectionID INT DEFAULT NULL,
-      clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      libraryID INT NOT NULL,
-      key TEXT NOT NULL,
-      version INT NOT NULL DEFAULT 0
+      collectionID INTEGER PRIMARY KEY, parentCollectionID INT, clientDateModified TIMESTAMP, libraryID INT, key TEXT
     );
-    CREATE TABLE itemTypes (
-      itemTypeID INTEGER PRIMARY KEY,
-      typeName TEXT
-    );
+    INSERT INTO collections VALUES
+      (10, NULL, '2026-01-01 00:00:00', 1, 'PARENT'),
+      (11, 10, '2026-01-01 00:00:00', 1, 'CHILD');
+
+    CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
+    INSERT INTO itemTypes VALUES (1, 'journalArticle'), (2, 'book');
+
     CREATE TABLE items (
-      itemID INTEGER PRIMARY KEY,
-      itemTypeID INT NOT NULL,
-      clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      libraryID INT NOT NULL,
-      key TEXT NOT NULL,
-      version INT NOT NULL DEFAULT 0
+      itemID INTEGER PRIMARY KEY, itemTypeID INT, clientDateModified TIMESTAMP, libraryID INT, key TEXT
     );
-    CREATE TABLE collectionItems (
-      collectionID INT NOT NULL,
-      itemID INT NOT NULL,
-      orderIndex INT NOT NULL DEFAULT 0,
-      PRIMARY KEY (collectionID, itemID)
-    );
-    CREATE TABLE fields (
-      fieldID INTEGER PRIMARY KEY,
-      fieldName TEXT
-    );
-    CREATE TABLE itemTypeFields (
-      itemTypeID INT,
-      fieldID INT,
-      orderIndex INT
-    );
-    CREATE TABLE itemDataValues (
-      valueID INTEGER PRIMARY KEY,
-      value TEXT
-    );
-    CREATE TABLE itemData (
-      itemID INT,
-      fieldID INT,
-      valueID INT
-    );
-    CREATE TABLE deletedItems (
-      itemID INTEGER PRIMARY KEY,
-      dateDeleted TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
+    INSERT INTO items VALUES
+      (100, 2, '2026-01-02 00:00:00', 1, 'IN_BOTH'),
+      (101, 1, '2026-01-03 00:00:00', 1, 'IN_CHILD'),
+      (102, 2, '2026-01-04 00:00:00', 1, 'IN_NONE'),
+      (103, 2, '2026-01-02 00:00:00', 1, 'DELETED'),
+      (104, 2, '2026-01-05 00:00:00', 2, 'IN_GROUP');
 
-    CREATE TABLE creators (
-      creatorID INTEGER PRIMARY KEY,
-      firstName TEXT,
-      lastName TEXT
-    );
-    CREATE TABLE creatorTypes (
-      creatorTypeID INTEGER PRIMARY KEY,
-      creatorType TEXT
-    );
-    CREATE TABLE itemCreators (
-      itemID INT NOT NULL,
-      creatorID INT NOT NULL,
-      creatorTypeID INT NOT NULL,
-      orderIndex INT NOT NULL DEFAULT 0
-    );
+    CREATE TABLE collectionItems (collectionID INT, itemID INT);
+    INSERT INTO collectionItems VALUES (10, 100), (11, 100), (11, 101), (10, 103);
 
-    INSERT INTO libraries (libraryID, type, version) VALUES (1, 'user', 1);
+    CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY, dateDeleted DEFAULT CURRENT_TIMESTAMP);
+    INSERT INTO deletedItems (itemID) VALUES (103);
 
-    INSERT INTO collections (collectionID, collectionName, parentCollectionID, libraryID, key, version)
-    VALUES
-      (10, 'Subcollection', NULL, 1, 'SUBCOLL1', 1),
-      (11, 'Nested Subcollection', 10, 1, 'SUBCOLL2', 1),
-      (12, 'Empty Subcollection', NULL, 1, 'EMPTYCOL', 1),
-      (13, 'Shared A', NULL, 1, 'SHAREDA1', 1),
-      (14, 'Shared B', NULL, 1, 'SHAREDB1', 1);
+    CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
+    INSERT INTO fields VALUES (1, 'title');
+    CREATE TABLE itemTypeFields (itemTypeID INT, fieldID INT, orderIndex INT);
+    INSERT INTO itemTypeFields VALUES (1, 1, 1), (2, 1, 1);
+    CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value);
+    INSERT INTO itemDataValues VALUES (1, 'A Book');
+    CREATE TABLE itemData (itemID INT, fieldID INT, valueID INT);
+    INSERT INTO itemData VALUES (100, 1, 1);
 
-    INSERT INTO itemTypes (itemTypeID, typeName)
-    VALUES
-      (1, 'journalArticle'),
-      (2, 'book'),
-      (3, 'attachment'),
-      (4, 'note');
-
-    INSERT INTO fields (fieldID, fieldName) VALUES (1, 'title');
-    INSERT INTO itemTypeFields (itemTypeID, fieldID, orderIndex)
-    VALUES
-      (1, 1, 1),
-      (2, 1, 1);
-
-    INSERT INTO items (itemID, itemTypeID, libraryID, key, version)
-    VALUES
-      (100, 1, 1, 'ITEM_SUB', 1),
-      (101, 2, 1, 'ITEM_TOP', 1),
-      (102, 1, 1, 'ITEM_DEL', 1),
-      (103, 3, 1, 'ITEM_ATT', 1),
-      (104, 4, 1, 'ITEM_NOT', 1),
-      (105, 2, 1, 'ITEM_NST', 1);
-
-    INSERT INTO itemDataValues (valueID, value)
-    VALUES
-      (1, 'Subcollection Article'),
-      (2, 'Top-Level Book'),
-      (3, 'Deleted Article'),
-      (4, 'Nested Book');
-
-    INSERT INTO itemData (itemID, fieldID, valueID)
-    VALUES
-      (100, 1, 1),
-      (101, 1, 2),
-      (102, 1, 3),
-      (105, 1, 4);
-
-    INSERT INTO deletedItems (itemID) VALUES (102);
-
-    INSERT INTO collectionItems (collectionID, itemID, orderIndex)
-    VALUES
-      (10, 100, 0),
-      (10, 102, 1),
-      (10, 103, 2),
-      (10, 104, 3),
-      (11, 105, 0),
-      (13, 101, 0),
-      (14, 101, 0);
+    CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT);
+    INSERT INTO creators VALUES (1, 'Ada', 'Lovelace');
+    CREATE TABLE creatorTypes (creatorTypeID INTEGER PRIMARY KEY, creatorType TEXT);
+    INSERT INTO creatorTypes VALUES (1, 'author');
+    CREATE TABLE itemCreators (itemID INT, creatorID INT, creatorTypeID INT, orderIndex INT);
+    INSERT INTO itemCreators VALUES (100, 1, 1, 0);
   `);
   db.close();
 });
@@ -165,78 +83,31 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-test('collectionSQL queries items in a sub-collection', async () => {
-  const rows = await withZoteroDb(dataDir, async db =>
-    db.all(...collectionSQL({
-      name: 'Subcollection',
-      key: 'SUBCOLL1',
-      parentKey: '1',
-      version: 1
-    })) as Array<Record<string, unknown>>
-  );
+const read = (key: string, parentKey: string) => withZoteroDb(dataDir, async db =>
+  getCollection(db, { name: key, key, parentKey, version: 0 })
+);
 
-  const keys = [...new Set(rows.map(r => r.key))];
-  assert.deepEqual(keys, ['ITEM_SUB']);
+const seconds = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
 
-  const byName = new Map(rows.map(r => [r.name, r.value]));
-  assert.equal(byName.get('type'), 'journalArticle');
-  assert.equal(byName.get('title'), 'Subcollection Article');
-  assert.equal(byName.get('libraryID'), '1');
-  assert.equal(byName.get('collectionKeys'), '1,SUBCOLL1');
+test('reads a collection', async () => {
+  const { items, version } = await read('PARENT', '1');
+  assert.deepEqual(items.map(item => item.key), ['IN_BOTH']);
+  assert.equal(items[0].type, 'book');
+  assert.equal(items[0].title, 'A Book');
+  assert.deepEqual(items[0].author, [{ given: 'Ada', family: 'Lovelace' }]);
+  // every collection the item is in, not just the one being read
+  assert.deepEqual([...items[0].collectionKeys].sort(), ['1', 'CHILD', 'PARENT']);
+  assert.equal(version, seconds('2026-01-02'));
 });
 
-test('collectionSQL queries items in a nested sub-collection', async () => {
-  const rows = await withZoteroDb(dataDir, async db =>
-    db.all(...collectionSQL({
-      name: 'Nested Subcollection',
-      key: 'SUBCOLL2',
-      parentKey: 'SUBCOLL1',
-      version: 1
-    })) as Array<Record<string, unknown>>
-  );
-
-  const keys = [...new Set(rows.map(r => r.key))];
-  assert.deepEqual(keys, ['ITEM_NST']);
-
-  const byName = new Map(rows.map(r => [r.name, r.value]));
-  assert.equal(byName.get('type'), 'book');
-  assert.equal(byName.get('title'), 'Nested Book');
-  assert.equal(byName.get('collectionKeys'), '1,SUBCOLL2');
+test('reads a nested collection', async () => {
+  const { items, version } = await read('CHILD', 'PARENT');
+  assert.deepEqual(items.map(item => item.key), ['IN_BOTH', 'IN_CHILD']);
+  assert.equal(version, seconds('2026-01-03'));
 });
 
-test('collectionSQL returns no rows for an empty sub-collection', async () => {
-  const rows = await withZoteroDb(dataDir, async db =>
-    db.all(...collectionSQL({
-      name: 'Empty Subcollection',
-      key: 'EMPTYCOL',
-      parentKey: '1',
-      version: 1
-    }))
-  );
-
-  assert.deepEqual(rows, []);
-});
-
-test('collectionSQL queries items in a top-level library', async () => {
-  const rows = await withZoteroDb(dataDir, async db =>
-    db.all(...collectionSQL({
-      name: 'My Library',
-      key: '1',
-      parentKey: '',
-      version: 1
-    })) as Array<Record<string, unknown>>
-  );
-
-  const keys = [...new Set(rows.map(r => r.key))];
-  assert.deepEqual(keys, ['ITEM_NST', 'ITEM_SUB', 'ITEM_TOP']);
-});
-
-test('getCollection reads the items and version of a sub-collection', async () => {
-  const collection = await withZoteroDb(dataDir, async db =>
-    getCollection(db, { name: 'Shared A', key: 'SHAREDA1', parentKey: '1', version: 1 })
-  );
-
-  assert.ok(collection.version > 1);
-  assert.deepEqual(collection.items.map(item => item.key), ['ITEM_TOP']);
-  assert.deepEqual([...collection.items[0].collectionKeys].sort(), ['1', 'SHAREDA1', 'SHAREDB1']);
+test('reads a library', async () => {
+  const { items, version } = await read('1', '');
+  assert.deepEqual(items.map(item => item.key), ['IN_BOTH', 'IN_CHILD', 'IN_NONE']);
+  assert.equal(version, seconds('2026-01-04'));
 });

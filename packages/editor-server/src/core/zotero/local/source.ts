@@ -580,7 +580,7 @@ function creatorsSQL(spec: ZoteroCollectionSpec): [string, Record<string, string
   return [sql, { ":k": spec.key }];
 }
 
-function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<string, string>] {
+export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<string, string>] {
 
   const from = spec.parentKey.length > 0 
     ? `join collectionItems on items.itemID = collectionItems.itemID
@@ -588,7 +588,7 @@ function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<string, stri
     : "";
 
   const where = spec.parentKey.length > 0
-    ? `AND collections.key = :k'`
+    ? `AND collections.key = :k`
     : `AND libraries.libraryID = :k`;
 
   const sql = `

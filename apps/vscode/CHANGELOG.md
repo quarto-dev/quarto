@@ -2,7 +2,7 @@
 
 ## 1.143.0 (Unreleased)
 
-- Fixed citation completions for a bibliography or CSL file whose path contains characters that Pandoc reads as Markdown, such as `~` in iCloud Drive folders or an apostrophe (<https://github.com/quarto-dev/quarto/issues/924>).
+- Fixed citation completions for a bibliography or CSL file whose path contains characters that Pandoc reads as Markdown, such as `~` in iCloud Drive folders or an apostrophe (<https://github.com/quarto-dev/quarto/pull/1303>).
 
 ## 1.142.0 (Release on 2026-12-22)
 

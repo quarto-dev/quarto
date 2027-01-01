@@ -107,4 +107,3 @@ test('serializes concurrent callers when the first callback awaits before queryi
   assert.deepEqual(order, ['first:start', 'first:end', 'second:start', 'second:end']);
   assert.deepEqual(lockDirs(), []);
 });
-

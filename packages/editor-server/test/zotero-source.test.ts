@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { withZoteroDb } from '../src/core/zotero/local/db';
-import { collectionSQL } from '../src/core/zotero/local/source';
+import { collectionSQL, getCollection } from '../src/core/zotero/local/source';
 
 let tmp: string;
 let dataDir: string;
@@ -84,13 +84,31 @@ before(() => {
       dateDeleted TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE creators (
+      creatorID INTEGER PRIMARY KEY,
+      firstName TEXT,
+      lastName TEXT
+    );
+    CREATE TABLE creatorTypes (
+      creatorTypeID INTEGER PRIMARY KEY,
+      creatorType TEXT
+    );
+    CREATE TABLE itemCreators (
+      itemID INT NOT NULL,
+      creatorID INT NOT NULL,
+      creatorTypeID INT NOT NULL,
+      orderIndex INT NOT NULL DEFAULT 0
+    );
+
     INSERT INTO libraries (libraryID, type, version) VALUES (1, 'user', 1);
 
     INSERT INTO collections (collectionID, collectionName, parentCollectionID, libraryID, key, version)
     VALUES
       (10, 'Subcollection', NULL, 1, 'SUBCOLL1', 1),
       (11, 'Nested Subcollection', 10, 1, 'SUBCOLL2', 1),
-      (12, 'Empty Subcollection', NULL, 1, 'EMPTYCOL', 1);
+      (12, 'Empty Subcollection', NULL, 1, 'EMPTYCOL', 1),
+      (13, 'Shared A', NULL, 1, 'SHAREDA1', 1),
+      (14, 'Shared B', NULL, 1, 'SHAREDB1', 1);
 
     INSERT INTO itemTypes (itemTypeID, typeName)
     VALUES
@@ -136,7 +154,9 @@ before(() => {
       (10, 102, 1),
       (10, 103, 2),
       (10, 104, 3),
-      (11, 105, 0);
+      (11, 105, 0),
+      (13, 101, 0),
+      (14, 101, 0);
   `);
   db.close();
 });
@@ -209,4 +229,14 @@ test('collectionSQL queries items in a top-level library', async () => {
 
   const keys = [...new Set(rows.map(r => r.key))];
   assert.deepEqual(keys, ['ITEM_NST', 'ITEM_SUB', 'ITEM_TOP']);
+});
+
+test('getCollection reads the items and version of a sub-collection', async () => {
+  const collection = await withZoteroDb(dataDir, async db =>
+    getCollection(db, { name: 'Shared A', key: 'SHAREDA1', parentKey: '1', version: 1 })
+  );
+
+  assert.ok(collection.version > 1);
+  assert.deepEqual(collection.items.map(item => item.key), ['ITEM_TOP']);
+  assert.deepEqual([...collection.items[0].collectionKeys].sort(), ['1', 'SHAREDA1', 'SHAREDB1']);
 });

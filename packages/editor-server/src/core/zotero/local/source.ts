@@ -217,7 +217,7 @@ function getCreators(db: Database, spec: ZoteroCollectionSpec) : Map<string,Zote
   return creators;
 }
 
-function getCollection(db: Database, spec: ZoteroCollectionSpec) : ZoteroCollection {
+export function getCollection(db: Database, spec: ZoteroCollectionSpec) : ZoteroCollection {
 
   // default to return in case of error
   const collection = { ...spec, items: [] } as ZoteroCollection;
@@ -450,7 +450,7 @@ function getCollectionVersion(db: Database, spec: ZoteroCollectionSpec) {
           left join itemTypes on items.itemTypeID = itemTypes.itemTypeID
           left join collections as parentCollections on collections.parentCollectionID = parentCollections.collectionID
       WHERE
-          collections.collectionID = ${spec.key}`
+          collections.key = :k`
     : `
       SELECT
           IFNULL(strftime('%s', MAX(MAX(items.clientDateModified), MAX(collections.clientDateModified))), '0') AS version
@@ -461,7 +461,7 @@ function getCollectionVersion(db: Database, spec: ZoteroCollectionSpec) {
           join itemTypes on items.itemTypeID = itemTypes.itemTypeID
           left join deletedItems on items.itemId = deletedItems.itemID
       WHERE
-          libraries.libraryID = ${spec.key}
+          libraries.libraryID = :k
       AND
           itemTypes.typeName <> 'attachment'
       AND
@@ -469,7 +469,7 @@ function getCollectionVersion(db: Database, spec: ZoteroCollectionSpec) {
       AND
           deletedItems.dateDeleted IS NULL`;
 
-    const r = db.all(sql) as Array<{ version: string }>;
+    const r = db.all(sql, { ":k": spec.key }) as Array<{ version: string }>;
     version = parseInt(r?.[0].version) || 0;
 
   } catch(error) {
@@ -591,6 +591,17 @@ export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<strin
     ? `AND collections.key = :k`
     : `AND libraries.libraryID = :k`;
 
+  // collectionKeys lists every collection an item is in, so select the items
+  // without also filtering the collections that are aggregated
+  const collectionKeysWhere = spec.parentKey.length > 0
+    ? `AND items.itemID IN (
+          SELECT collectionItems.itemID
+          FROM collectionItems
+          join collections on collectionItems.collectionID = collections.collectionID
+          WHERE collections.key = :k
+        )`
+    : where;
+
   const sql = `
     SELECT
         items.key as key,
@@ -664,7 +675,7 @@ export function collectionSQL(spec: ZoteroCollectionSpec): [string, Record<strin
         itemTypes.typeName <> 'attachment'
         AND itemTypes.typeName <> 'note'
         AND deletedItems.dateDeleted IS NULL
-        ${where}
+        ${collectionKeysWhere}
     GROUP BY items.key
   ORDER BY
     key ASC,

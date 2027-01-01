@@ -75,7 +75,7 @@ async function withZoteroDbExclusive<T>(dataDir: string, f: (db: Database) => Pr
     }
     
     // execute the function
-    return f(db);
+    return await f(db);
 
   } finally {
     // if we have a db then close it
